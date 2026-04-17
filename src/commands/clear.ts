@@ -1,0 +1,47 @@
+import {
+    SlashCommandBuilder,
+    ChatInputCommandInteraction,
+    TextChannel,
+    PermissionFlagsBits,
+} from "discord.js";
+import { Command } from "./type";
+import { replyEphemeral } from "../utils/command";
+
+export const clearCommand: Command = {
+    data: new SlashCommandBuilder()
+        .setName("청소")
+        .setDescription("채팅창의 메시지를 삭제합니다. (관리자 전용)")
+        .addIntegerOption((opt) =>
+            opt
+                .setName("개수")
+                .setDescription("지울 메시지 개수 (1~99)")
+                .setRequired(true)
+                .setMinValue(1)
+                .setMaxValue(99)
+        )
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
+
+    async execute(interaction: ChatInputCommandInteraction) {
+        const amount = interaction.options.getInteger("개수", true);
+        const channel = interaction.channel as TextChannel;
+
+        if (!channel || channel.isDMBased()) {
+            await replyEphemeral(interaction, "❌ 이 명령어는 서버 텍스트 채널에서만 사용할 수 있습니다.");
+            return;
+        }
+
+        try {
+            await interaction.deferReply({ flags: 64 });
+
+            // Fetch and delete messages
+            const deleted = await channel.bulkDelete(amount, true);
+
+            await interaction.editReply({
+                content: `🧹 **${deleted.size}**개의 메시지를 성공적으로 삭제했습니다. (14일이 지난 메시지는 삭제할 수 없습니다.)`,
+            });
+        } catch (error) {
+            console.error("Bulk Delete Error:", error);
+            await replyEphemeral(interaction, "❌ 메시지 삭제 중 오류가 발생했습니다. 권한이 부족하거나 디스코드 서버 오류일 수 있습니다.");
+        }
+    },
+};

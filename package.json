@@ -1,0 +1,53 @@
+{
+  "name": "bito",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "doctor": "tsx src/doctor.ts",
+    "typecheck": "tsc --noEmit",
+    "test:smoke": "tsx src/tests/preflight.ts",
+    "test": "pnpm run typecheck && pnpm run test:smoke",
+    "ci:check": "pnpm run test && pnpm run doctor",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:push": "drizzle-kit push",
+    "db:studio": "drizzle-kit studio",
+    "commands:deploy": "tsx src/utils/deployCommands.ts",
+    "build": "echo 'No build required for tsx'",
+    "start": "tsx src/index.ts",
+    "start:pm2": "tsx src/pm2Entry.ts",
+    "pm2:start": "pm2 start ecosystem.config.js",
+    "pm2:stop": "pm2 stop ecosystem.config.js",
+    "pm2:logs": "pm2 logs bito-bot"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.30.3",
+  "dependencies": {
+    "@discordjs/rest": "^2.6.0",
+    "axios": "^1.13.6",
+    "discord.js": "^14.25.1",
+    "dotenv": "^17.3.1",
+    "drizzle-orm": "^0.45.2",
+    "esbuild": "^0.27.3",
+    "googleapis": "^171.4.0",
+    "node-cron": "^4.2.1",
+    "pg": "^8.13.1",
+    "yaml": "^2.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.3",
+    "@types/node-cron": "^3.0.11",
+    "@types/pg": "^8.11.6",
+    "drizzle-kit": "^0.31.10",
+    "nodemon": "^3.1.14",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": "[\"esbuild\"]"
+  }
+}

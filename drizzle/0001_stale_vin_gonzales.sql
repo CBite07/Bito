@@ -1,0 +1,2 @@
+CREATE INDEX "idx_assignment_deadline" ON "Assignment" USING btree ("deadline");--> statement-breakpoint
+CREATE INDEX "idx_assignment_guild_deadline" ON "Assignment" USING btree ("guildId","deadline");
