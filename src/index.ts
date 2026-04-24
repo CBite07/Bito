@@ -12,12 +12,7 @@ import { hasAssignmentSchema, initDB, disconnectDB } from "./utils/db";
 import { startCafeteriaScheduler, syncTodayCafeteriaMessage } from "./features/cafeteriaScheduler";
 import { startBirthdayScheduler } from "./features/birthdayScheduler";
 import { startAssignmentScheduler } from "./features/assignmentScheduler";
-import {
-    startAssignmentSheetSyncWorker,
-    drainAssignmentSheetSyncWorker,
-} from "./features/assignmentSheetSync";
-import { startSheetsInputScheduler } from "./features/sheetsInputScheduler";
-import { isGoogleSheetsSyncEnabled } from "./integrations/googleSheets/client";
+import { startAssignmentNotionSyncScheduler } from "./features/assignmentNotionSync";
 import { updateFriendListMessage } from "./commands/friend";
 import { syncAllAssignmentMessages } from "./commands/assignment";
 import { Command } from "./commands/type";
@@ -293,10 +288,7 @@ client.once("clientReady", async () => {
     startBirthdayScheduler(client);
     if (assignmentSchemaReady) {
         startAssignmentScheduler(client);
-        startAssignmentSheetSyncWorker();
-        if (isGoogleSheetsSyncEnabled()) {
-            startSheetsInputScheduler(client);
-        }
+        startAssignmentNotionSyncScheduler(client);
     } else {
         console.warn("[Assignment] 스키마가 준비되지 않아 과제 스케줄러를 건너뜁니다.");
     }
@@ -389,8 +381,6 @@ async function performGracefulShutdown(exitCode: number): Promise<void> {
     forceExitTimer.unref();
 
     try {
-        // in-flight batchFlush 완료 대기 후 종료 (Feedback 4)
-        await drainAssignmentSheetSyncWorker(8_000);
         await disconnectDB();
     } catch (err) {
         console.error("[SYSTEM] Shutdown 중 정리 오류:", err);
@@ -413,7 +403,6 @@ function performFatalShutdown(): void {
 
     // Promise.race로 비동기 정리 (타임아웃 초과 시 백업 타이머가 종료)
     Promise.resolve()
-        .then(() => drainAssignmentSheetSyncWorker(3_000))
         .then(() => disconnectDB())
         .catch((err) => {
             console.error("[FATAL] Fatal shutdown 정리 오류:", err);

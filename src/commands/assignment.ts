@@ -8,84 +8,27 @@ import {
     ChatInputCommandInteraction,
     Message,
     MessageFlags,
-    ModalBuilder,
-    TextInputBuilder,
-    TextInputStyle,
     ActionRowBuilder,
-    ModalActionRowComponentBuilder,
-    ModalSubmitInteraction,
-    EmbedBuilder
+    EmbedBuilder,
+    TextChannel,
 } from "discord.js";
 import { Command } from "./type";
-import { syncAssignmentSequence } from "../utils/db";
 import { loadConfig } from "../utils/config";
-import { TextChannel } from "discord.js";
 import { replyEphemeral, requireGuildId } from "../utils/command";
 import {
     AssignmentNotifyType,
-    createAssignment,
-    deleteAssignmentById,
     deleteAssignmentMessageById,
     deleteAssignmentMessagesOutsideChannel,
     deleteAssignmentAlertsByAssignmentId,
     existsAssignmentAlertRecord,
-    findAssignmentById,
     listActiveAssignmentsByGuild,
     listAssignmentAlertsByAssignmentId,
     listAssignmentMessagesByGuildChannel,
     listAssignmentSyncGuildIds,
-    searchAssignmentsForAutocomplete,
     upsertAssignmentMessageRecord,
-    updateAssignmentById,
     upsertAssignmentAlertRecord,
 } from "../domains/assignment/repository";
-import { enqueueAssignmentSheetSync } from "../features/assignmentSheetSync";
-
-export function parseKoreanDate(input: string): Date | null {
-    // 1. 숫자만 추출
-    const nums = input.match(/\d+/g);
-    if (!nums || nums.length < 2) return null;
-
-    let year = new Date().getFullYear();
-    let month, day, hour = 23, minute = 59; // 기본값: 23시 59분 (시간 생략 시)
-
-    if (nums[0].length >= 4 || (nums.length >= 4 && nums[0].length >= 2 && parseInt(nums[0]) > 20)) {
-         // 연도가 포함된 경우 (예: 2026 03 15 23 59)
-         year = parseInt(nums[0]);
-         if (year < 100) year += 2000;
-         month = parseInt(nums[1]);
-         day = parseInt(nums[2]);
-         if (nums.length >= 5) {
-             hour = parseInt(nums[3]);
-             minute = parseInt(nums[4]);
-         } else if (nums.length === 4) {
-             hour = parseInt(nums[3]);
-             minute = 0;
-         }
-    } else {
-         // 연도가 없는 경우 (예: 03 15 23 59)
-         month = parseInt(nums[0]);
-         day = parseInt(nums[1]);
-         if (nums.length >= 4) {
-             hour = parseInt(nums[2]);
-             minute = parseInt(nums[3]);
-         } else if (nums.length === 3) {
-             hour = parseInt(nums[2]);
-             minute = 0;
-         }
-    }
-
-    // 오후/오전 처리
-    if ((input.includes("오후") || input.toLowerCase().includes("pm")) && hour < 12) {
-         hour += 12;
-    }
-    if ((input.includes("오전") || input.toLowerCase().includes("am")) && hour === 12) {
-         hour = 0;
-    }
-
-    const date = new Date(year, month - 1, day, hour, minute);
-    return isNaN(date.getTime()) ? null : date;
-}
+import { triggerNotionAssignmentSyncNow } from "../features/assignmentNotionSync";
 
 type AssignmentRow = {
     id: number;
@@ -191,63 +134,6 @@ function getAssignmentChannelId() {
 
 function getAssignmentAlertChannelId() {
     return loadConfig().assignment?.alertChannelId ?? null;
-}
-
-type AssignmentSubjectChoice = {
-    name: string;
-    value: string;
-};
-
-function getAssignmentSubjectChoices(): AssignmentSubjectChoice[] {
-    const rawOptions = loadConfig().assignment?.subjectOptions;
-    if (!Array.isArray(rawOptions)) {
-        return [];
-    }
-
-    const seenValues = new Set<string>();
-    const choices: AssignmentSubjectChoice[] = [];
-
-    for (const raw of rawOptions) {
-        let name = "";
-        let value = "";
-
-        if (typeof raw === "string") {
-            name = raw.trim();
-            value = raw.trim();
-        } else if (raw && typeof raw === "object") {
-            const label = typeof raw.label === "string" ? raw.label.trim() : "";
-            const explicitValue = typeof raw.value === "string" ? raw.value.trim() : "";
-            name = label;
-            value = explicitValue || label;
-        }
-
-        if (!name || !value || value.length > 100 || seenValues.has(value)) {
-            continue;
-        }
-
-        choices.push({ name, value });
-        seenValues.add(value);
-    }
-
-    return choices;
-}
-
-function parseSelectedSubjectFromCustomId(customId: string): string | null {
-    if (!customId.startsWith("assignment_register_modal::")) {
-        return null;
-    }
-
-    const encoded = customId.slice("assignment_register_modal::".length);
-    if (!encoded) {
-        return null;
-    }
-
-    try {
-        const decoded = decodeURIComponent(encoded).trim();
-        return decoded || null;
-    } catch {
-        return null;
-    }
 }
 
 async function saveAssignmentMessageRecord(guildId: string, channelId: string, messageId: string, position: number) {
@@ -409,211 +295,29 @@ export async function syncAllAssignmentMessages(client: Client, fallbackGuildIds
     }
 }
 
-export const handleAssignmentModalSubmit = async (interaction: ModalSubmitInteraction) => {
-    const isRegisterModal = interaction.customId.startsWith("assignment_register_modal::");
-    const isEditModal = interaction.customId.startsWith("assignment_edit_modal_");
-    if (!isRegisterModal && !isEditModal) {
-        await interaction.deferUpdate().catch(() => undefined);
-        return;
-    }
-
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-    try {
-        const guildId = await requireGuildId(interaction);
-        if (!guildId) return;
-
-        const titleInput = isRegisterModal
-            ? parseSelectedSubjectFromCustomId(interaction.customId)
-            : interaction.fields.getTextInputValue("title").trim();
-        const assignmentDesc = interaction.fields.getTextInputValue("assignment_desc").trim();
-        const suppliesDesc = interaction.fields.getTextInputValue("supplies_desc").trim();
-        const deadlineInput = interaction.fields.getTextInputValue("deadline").trim();
-
-        if (!titleInput) {
-            await replyEphemeral(interaction, "❌ 과목 정보를 확인할 수 없습니다. 다시 시도해주세요.");
-            return;
-        }
-
-        if (!assignmentDesc && !suppliesDesc) {
-            await replyEphemeral(interaction, "❌ 과제 내용 혹은 준비물 내용 중 하나는 반드시 입력해야 합니다.");
-            return;
-        }
-
-        // 입력된 날짜를 유연하게 파싱 (예: "3월 15일 23:59", "03-15", "03/15 23 59" 등)
-        const deadline = parseKoreanDate(deadlineInput);
-        if (!deadline) {
-            await replyEphemeral(interaction, "❌ 형식에 맞게 날짜를 인식할 수 없습니다. (예: 5/12 23:59 혹은 5월 12일 23시 59분 등으로 입력해주세요)");
-            return;
-        }
-        if (deadline.getTime() <= Date.now()) {
-            await replyEphemeral(interaction, "❌ 이미 지난 날짜는 과제 마감일로 설정할 수 없습니다.");
-            return;
-        }
-
-        if (isRegisterModal) {
-            const createdAssignmentId = await createAssignment({
-                guildId,
-                title: titleInput,
-                description: assignmentDesc,
-                suppliesDesc,
-                deadline,
-            });
-
-            enqueueAssignmentSheetSync({
-                guildId,
-                assignmentId: createdAssignmentId,
-                action: "UPSERT",
-            });
-
-            await replyEphemeral(interaction, "✅ 성공적으로 등록되었습니다!");
-        } else if (interaction.customId.startsWith("assignment_edit_modal_")) {
-            const editId = interaction.customId.split("_").pop();
-            const assignmentId = Number(editId);
-            if (!Number.isFinite(assignmentId)) {
-                await replyEphemeral(interaction, "❌ 수정할 항목 ID를 찾을 수 없습니다.");
-                return;
-            }
-
-            const updatedTitle = await updateAssignmentById(guildId, assignmentId, {
-                guildId,
-                title: titleInput,
-                description: assignmentDesc,
-                suppliesDesc,
-                deadline,
-            });
-            if (!updatedTitle) {
-                await replyEphemeral(interaction, "❌ 해당 ID의 항목을 찾을 수 없거나 권한이 없습니다.");
-                return;
-            }
-
-            await cleanupAssignmentAlerts(interaction.client as Client, assignmentId, updatedTitle);
-
-            enqueueAssignmentSheetSync({
-                guildId,
-                assignmentId,
-                action: "UPSERT",
-            });
-
-            await replyEphemeral(interaction, "✅ 항목이 성공적으로 수정되었습니다!");
-        }
-
-        // 업데이트된 항목을 에브리원 핑과 함께 공지 (수정/등록 공용)
-        await updateAssignmentMessage(interaction.client, guildId, true);
-
-    } catch (error) {
-        console.error("[Assignment] 과제 등록/수정 에러:", error);
-        await replyEphemeral(interaction, "❌ 과제 처리 중 오류가 발생했습니다.");
-    }
-};
-
 export async function handleAssignmentSync(interaction: ButtonInteraction): Promise<void> {
     await interaction.deferUpdate();
     const guildId = interaction.guildId;
     if (!guildId) return;
 
-    await updateAssignmentMessage(interaction.client, guildId, false);
-
-    const assignments = await listActiveAssignmentsByGuild(guildId);
-    for (const assignment of assignments) {
-        enqueueAssignmentSheetSync({
-            guildId,
-            assignmentId: assignment.id,
-            action: "UPSERT",
-        });
-    }
+    await triggerNotionAssignmentSyncNow(interaction.client);
 }
 
 export const assignmentCommand: Command = {
     data: new SlashCommandBuilder()
         .setName("과제알리미")
-        .setDescription("우리들의 학급 공지를 관리하고 잊지 않게 알림을 보내줍니다.")
+        .setDescription("Notion 과제 공지를 동기화합니다.")
         .addStringOption(opt =>
             opt.setName("작업")
                 .setDescription("원하는 작업을 선택하세요.")
                 .setRequired(true)
                 .addChoices(
-                    { name: "등록 📝", value: "등록" },
-                    { name: "제거 🗑️", value: "제거" },
-                    { name: "수정 ✏️", value: "수정" }
+                    { name: "동기화 🔄", value: "동기화" }
                 )
-        )
-        .addStringOption(opt =>
-            opt.setName("과목")
-                .setDescription("등록할 과목을 선택하세요.")
-                .setRequired(false)
-                .setAutocomplete(true)
-        )
-        .addIntegerOption(opt =>
-            opt.setName("id")
-                .setDescription("제거 또는 수정할 항목의 ID 번호 (등록일 경우 비워두세요).")
-                .setAutocomplete(true)
-                .setRequired(false)
         ),
 
     async autocomplete(interaction: AutocompleteInteraction) {
-        const focused = interaction.options.getFocused(true);
-        if (focused.name === "과목") {
-            const action = interaction.options.getString("작업");
-            if (action !== "등록") {
-                await interaction.respond([]);
-                return;
-            }
-
-            const managerId = getAssignmentManagerId();
-            if (managerId && interaction.user.id !== managerId) {
-                await interaction.respond([]);
-                return;
-            }
-
-            const queryText = String(focused.value ?? "").trim().toLowerCase();
-            const choices = getAssignmentSubjectChoices()
-                .filter((choice) =>
-                    !queryText || choice.name.toLowerCase().includes(queryText) || choice.value.toLowerCase().includes(queryText)
-                )
-                .slice(0, 25)
-                .map((choice) => ({ name: choice.name, value: choice.value }));
-
-            await interaction.respond(choices);
-            return;
-        }
-
-        if (focused.name !== "id") {
-            await interaction.respond([]);
-            return;
-        }
-
-        if (!interaction.guildId) {
-            await interaction.respond([]);
-            return;
-        }
-
-        const action = interaction.options.getString("작업");
-        if (action === "등록") {
-            await interaction.respond([]);
-            return;
-        }
-
-        const managerId = getAssignmentManagerId();
-        if (managerId && interaction.user.id !== managerId) {
-            await interaction.respond([]);
-            return;
-        }
-
-        const queryText = String(focused.value ?? "").trim();
-        const rows = await searchAssignmentsForAutocomplete(interaction.guildId, queryText);
-
-        const choices = rows.map((row) => {
-            const deadline = new Date(row.deadline);
-            const dateLabel = `${deadline.getMonth() + 1}/${deadline.getDate()}`;
-            const label = `#${row.id} | ${row.title} | ${dateLabel}`;
-            return {
-                name: label.length > 100 ? `${label.slice(0, 97)}...` : label,
-                value: row.id,
-            };
-        });
-
-        await interaction.respond(choices);
+        await interaction.respond([]);
     },
 
     async execute(interaction: ChatInputCommandInteraction) {
@@ -632,146 +336,18 @@ export const assignmentCommand: Command = {
         }
 
         const action = interaction.options.getString("작업", true);
-        const subject = interaction.options.getString("과목");
-        const id = interaction.options.getInteger("id");
+        if (action !== "동기화") {
+            await replyEphemeral(interaction, "❌ 현재는 `동기화` 작업만 지원합니다.");
+            return;
+        }
 
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         try {
-            if (action === "등록") {
-                if (!subject) {
-                    await replyEphemeral(interaction, "❌ 등록 시 `과목` 옵션을 선택해야 합니다.");
-                    return;
-                }
-
-                const validSubjects = getAssignmentSubjectChoices().map((choice) => choice.value);
-                if (validSubjects.length === 0) {
-                    await replyEphemeral(interaction, "❌ config.yaml의 assignment.subjectOptions 설정이 필요합니다.");
-                    return;
-                }
-
-                if (!validSubjects.includes(subject)) {
-                    await replyEphemeral(interaction, "❌ 허용되지 않은 과목입니다. 자동완성 목록에서 선택해주세요.");
-                    return;
-                }
-
-                const modal = new ModalBuilder()
-                    .setCustomId(`assignment_register_modal::${encodeURIComponent(subject)}`)
-                    .setTitle(`📝 ${subject} 공지 등록`);
-
-                const assignDescInput = new TextInputBuilder()
-                    .setCustomId("assignment_desc")
-                    .setLabel(`과제 내용`)
-                    .setStyle(TextInputStyle.Paragraph)
-                    .setRequired(false)
-                    .setPlaceholder("어도비 .AI 파일 및 영상 원본 파일을\n빅 포레스트에 업로드 해주세요.");
-
-                const supplyDescInput = new TextInputBuilder()
-                    .setCustomId("supplies_desc")
-                    .setLabel(`준비물 내용`)
-                    .setStyle(TextInputStyle.Paragraph)
-                    .setRequired(false)
-                    .setPlaceholder("수요일 3교시 외장하드 지참. 잊지 않기!\n과제 혹은 준비물이 없을 시\n위 항목을 비워두시면 알아서 반영합니다");
-
-                const deadlineInput = new TextInputBuilder()
-                    .setCustomId("deadline")
-                    .setLabel(`마감시간/기한`)
-                    .setStyle(TextInputStyle.Short)
-                    .setRequired(true)
-                    .setPlaceholder("3월 20일 23시 59분 (혹은 3/20 23:59)"); 
-
-                modal.addComponents(
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(assignDescInput),
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(supplyDescInput),
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(deadlineInput),
-                );
-
-                await interaction.showModal(modal);
-
-            } else if (action === "수정") {
-                if (!id) {
-                    await replyEphemeral(interaction, "❌ 수정할 항목의 `id` 옵션을 입력해야 합니다.");
-                    return;
-                }
-
-                const target = await findAssignmentById(guildId, id);
-                if (!target) {
-                    await replyEphemeral(interaction, "❌ 해당 ID의 항목을 찾을 수 없습니다.");
-                    return;
-                }
-
-                const modal = new ModalBuilder()
-                    .setCustomId(`assignment_edit_modal_${id}`)
-                    .setTitle(`✏️ 공지 수정 (ID: ${id})`);
-
-                const titleInput = new TextInputBuilder()
-                    .setCustomId("title")
-                    .setLabel(`제목`)
-                    .setStyle(TextInputStyle.Short)
-                    .setRequired(true)
-                    .setValue(target.title);
-
-                const assignDescInput = new TextInputBuilder()
-                    .setCustomId("assignment_desc")
-                    .setLabel(`과제 내용`)
-                    .setStyle(TextInputStyle.Paragraph)
-                    .setRequired(false)
-                    .setValue(target.description ?? "");
-
-                const supplyDescInput = new TextInputBuilder()
-                    .setCustomId("supplies_desc")
-                    .setLabel(`준비물 내용`)
-                    .setStyle(TextInputStyle.Paragraph)
-                    .setRequired(false)
-                    .setValue(target.suppliesDesc ?? "");
-
-                // 현재 마감시간을 기본 형식 문자로
-                const d = new Date(target.deadline);
-                const timeStr = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-
-                const deadlineInput = new TextInputBuilder()
-                    .setCustomId("deadline")
-                    .setLabel(`마감시간/기한`)
-                    .setStyle(TextInputStyle.Short)
-                    .setRequired(true)
-                    .setValue(timeStr); 
-
-                modal.addComponents(
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(titleInput),
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(assignDescInput),
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(supplyDescInput),
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(deadlineInput),
-                );
-
-                await interaction.showModal(modal);
-
-            } else if (action === "제거") {
-                if (!id) {
-                    await replyEphemeral(interaction, "❌ 삭제할 항목의 `id` 옵션을 입력해야 합니다.");
-                    return;
-                }
-
-                await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-                const deletedTitle = await deleteAssignmentById(guildId, id);
-
-                if (!deletedTitle) {
-                    await replyEphemeral(interaction, "❌ 해당 ID의 항목을 찾을 수 없습니다.");
-                    return;
-                }
-
-                await syncAssignmentSequence();
-                await cleanupAssignmentAlerts(interaction.client as Client, id, deletedTitle);
-
-                enqueueAssignmentSheetSync({
-                    guildId,
-                    assignmentId: id,
-                    action: "DELETE",
-                });
-
-                await replyEphemeral(interaction, `✅ 항목 **${deletedTitle}** 가 성공적으로 삭제되었습니다!`);
-                await updateAssignmentMessage(interaction.client, guildId, false);
-            }
+            await triggerNotionAssignmentSyncNow(interaction.client);
+            await replyEphemeral(interaction, "✅ Notion 과제 공지를 동기화했습니다.");
         } catch (error) {
-            console.error(error);
-            await replyEphemeral(interaction, "❌ 오류가 발생했습니다.");
+            console.error("[Assignment] 수동 Notion 동기화 실패:", error);
+            await replyEphemeral(interaction, "❌ Notion 동기화 중 오류가 발생했습니다.");
         }
     },
 };

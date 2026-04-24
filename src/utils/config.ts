@@ -46,17 +46,11 @@ export type AppConfig = {
         channelId?: string;
         listChannelId?: string;
         alertChannelId?: string;
-        sheets?: {
+        notion?: {
             enabled?: boolean;
-            worksheetName?: string;
-            workerIntervalMs?: number;
-            maxRetries?: number;
-            retryBaseDelayMs?: number;
-            // 4단계 추가 항목
-            batchFlushIntervalMs?: number;
-            maxBatchSize?: number;
-            rateLimitBackoffMs?: number;
-            useListenNotify?: boolean;
+            pollIntervalSec?: number;
+            databaseId?: string;
+            dataSourceId?: string;
         };
         subjectOptions?: Array<
             | string

@@ -1,23 +1,9 @@
-import { and, asc, eq, gt, ilike, lte, ne, or } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, lte, ne, or } from "drizzle-orm";
 import { db } from "../../db/client";
 import { assignmentAlerts, assignmentMessages, assignments } from "../../db/schema";
 import pool from "../../utils/db";
 
 export type AssignmentNotifyType = "2days" | "1day" | "1hour";
-
-type AssignmentAutocompleteItem = {
-    id: number;
-    title: string;
-    deadline: Date;
-};
-
-type AssignmentUpsertInput = {
-    guildId: string;
-    title: string;
-    description: string;
-    suppliesDesc: string;
-    deadline: Date;
-};
 
 type AssignmentSchedulerItem = {
     id: number;
@@ -45,98 +31,6 @@ type AssignmentMessageItem = {
     position: number;
 };
 
-const AUTOCOMPLETE_MAX_ITEMS = 25;
-
-function buildAutocompleteWhere(guildId: string, queryText: string) {
-    const normalized = queryText.trim();
-    if (!normalized) {
-        return eq(assignments.guildId, guildId);
-    }
-
-    const numericValue = Number(normalized);
-    const hasNumericQuery = Number.isInteger(numericValue) && numericValue > 0;
-
-    return and(
-        eq(assignments.guildId, guildId),
-        or(
-            ilike(assignments.title, `%${normalized}%`),
-            hasNumericQuery ? eq(assignments.id, numericValue) : undefined,
-        ),
-    );
-}
-
-export async function searchAssignmentsForAutocomplete(
-    guildId: string,
-    queryText: string,
-): Promise<AssignmentAutocompleteItem[]> {
-    const rows = await db
-        .select({
-            id: assignments.id,
-            title: assignments.title,
-            deadline: assignments.deadline,
-        })
-        .from(assignments)
-        .where(buildAutocompleteWhere(guildId, queryText))
-        .orderBy(asc(assignments.deadline))
-        .limit(AUTOCOMPLETE_MAX_ITEMS);
-
-    return rows;
-}
-
-export async function createAssignment(input: AssignmentUpsertInput): Promise<number> {
-    const [created] = await db.insert(assignments).values({
-        guildId: input.guildId,
-        title: input.title,
-        description: input.description,
-        suppliesDesc: input.suppliesDesc,
-        deadline: input.deadline,
-    }).returning({ id: assignments.id });
-
-    if (!created) {
-        throw new Error("[Assignment] 과제 생성 후 ID를 확인할 수 없습니다.");
-    }
-
-    return created.id;
-}
-
-export async function findAssignmentById(guildId: string, assignmentId: number) {
-    const [row] = await db
-        .select({
-            id: assignments.id,
-            title: assignments.title,
-            description: assignments.description,
-            suppliesDesc: assignments.suppliesDesc,
-            deadline: assignments.deadline,
-        })
-        .from(assignments)
-        .where(and(eq(assignments.id, assignmentId), eq(assignments.guildId, guildId)))
-        .limit(1);
-
-    return row ?? null;
-}
-
-export async function updateAssignmentById(
-    guildId: string,
-    assignmentId: number,
-    input: AssignmentUpsertInput,
-): Promise<string | null> {
-    const [updated] = await db
-        .update(assignments)
-        .set({
-            title: input.title,
-            description: input.description,
-            suppliesDesc: input.suppliesDesc,
-            deadline: input.deadline,
-            notified2Days: false,
-            notified1Day: false,
-            notified1Hour: false,
-        })
-        .where(and(eq(assignments.id, assignmentId), eq(assignments.guildId, guildId)))
-        .returning({ title: assignments.title });
-
-    return updated?.title ?? null;
-}
-
 export async function listAssignmentsForScheduler(): Promise<AssignmentSchedulerItem[]> {
     const now = new Date();
     const oneHourLater = new Date(now.getTime() + 60 * 60 * 1000);
@@ -157,11 +51,14 @@ export async function listAssignmentsForScheduler(): Promise<AssignmentScheduler
         })
         .from(assignments)
         .where(
-            or(
-                lte(assignments.deadline, now),
-                and(eq(assignments.notified1Hour, false), lte(assignments.deadline, oneHourLater)),
-                and(eq(assignments.notified1Day, false), lte(assignments.deadline, oneDayLater)),
-                and(eq(assignments.notified2Days, false), lte(assignments.deadline, twoDaysLater)),
+            and(
+                isNotNull(assignments.lastPublishedConfirmedAt),
+                or(
+                    lte(assignments.deadline, now),
+                    and(eq(assignments.notified1Hour, false), lte(assignments.deadline, oneHourLater)),
+                    and(eq(assignments.notified1Day, false), lte(assignments.deadline, oneDayLater)),
+                    and(eq(assignments.notified2Days, false), lte(assignments.deadline, twoDaysLater)),
+                ),
             ),
         )
         .orderBy(asc(assignments.deadline));
@@ -304,7 +201,13 @@ export async function listActiveAssignmentsByGuild(guildId: string): Promise<Ass
             deadline: assignments.deadline,
         })
         .from(assignments)
-        .where(and(eq(assignments.guildId, guildId), gt(assignments.deadline, now)))
+        .where(
+            and(
+                eq(assignments.guildId, guildId),
+                gt(assignments.deadline, now),
+                isNotNull(assignments.lastPublishedConfirmedAt),
+            ),
+        )
         .orderBy(asc(assignments.deadline));
 }
 
@@ -323,137 +226,105 @@ export async function listAssignmentSyncGuildIds(fallbackGuildIds: string[] = []
     return Array.from(guildIds);
 }
 
-export async function deleteAssignmentById(guildId: string, assignmentId: number): Promise<string | null> {
-    return db.transaction(async (tx) => {
-        const [target] = await tx
-            .select({ title: assignments.title })
-            .from(assignments)
-            .where(and(eq(assignments.id, assignmentId), eq(assignments.guildId, guildId)))
-            .limit(1);
-
-        if (!target) {
-            return null;
-        }
-
-        await tx
-            .delete(assignments)
-            .where(and(eq(assignments.id, assignmentId), eq(assignments.guildId, guildId)));
-
-        return target.title;
-    });
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Sheets 동기화 아웃박스 함수 (4단계)
-// FOR UPDATE SKIP LOCKED 등 Drizzle 미지원 구문은 raw SQL(pool.query) 사용
-// ─────────────────────────────────────────────────────────────────────────────
-
-export type OutboxAction = "UPSERT" | "DELETE";
-export type OutboxStatus = "PENDING" | "PROCESSING" | "DONE" | "DEAD";
-
-export type OutboxRecord = {
-    id: number;
-    assignment_id: number;
-    guild_id: string;
-    action: OutboxAction;
-    attempts: number;
+export type NotionPublishedAssignmentInput = {
+    guildId: string;
+    notionPageId: string;
+    title: string;
+    description: string;
+    suppliesDesc: string;
+    deadline: Date;
+    confirmedAt: Date;
+    notionLastEditedAt: Date;
 };
 
 /**
- * 아웃박스에 동기화 작업을 enqueue합니다.
- * idempotency_key 기준으로 ON CONFLICT DO UPDATE — 동일 key가 있으면
- * action/status/next_run_at을 갱신하여 중복 처리를 방지합니다.
+ * confirmedAt 게이트를 통과한 Notion 과제를 캐시에 반영합니다.
+ * - 기존에 발행된 confirmedAt보다 최신인 경우에만 본문/마감일을 갱신합니다.
  */
-export async function enqueueOutbox(input: {
-    assignmentId: number;
+export async function upsertNotionPublishedAssignment(input: NotionPublishedAssignmentInput): Promise<boolean> {
+    const result = await pool.query<{ id: number }>(
+        `INSERT INTO "Assignment"
+            ("guildId", "notionPageId", title, description, supplies_desc, deadline,
+             "notionLastEditedAt", "lastPublishedConfirmedAt",
+             "notified2Days", "notified1Day", "notified1Hour")
+         VALUES
+            ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, FALSE, FALSE)
+         ON CONFLICT ("guildId", "notionPageId") DO UPDATE
+         SET
+            title = EXCLUDED.title,
+            description = EXCLUDED.description,
+            supplies_desc = EXCLUDED.supplies_desc,
+            deadline = EXCLUDED.deadline,
+            "notionLastEditedAt" = EXCLUDED."notionLastEditedAt",
+            "lastPublishedConfirmedAt" = EXCLUDED."lastPublishedConfirmedAt",
+            "notified2Days" = FALSE,
+            "notified1Day" = FALSE,
+            "notified1Hour" = FALSE
+         WHERE "Assignment"."lastPublishedConfirmedAt" IS NULL
+            OR EXCLUDED."lastPublishedConfirmedAt" > "Assignment"."lastPublishedConfirmedAt"
+         RETURNING id`,
+        [
+            input.guildId,
+            input.notionPageId,
+            input.title,
+            input.description,
+            input.suppliesDesc,
+            input.deadline,
+            input.notionLastEditedAt,
+            input.confirmedAt,
+        ],
+    );
+
+    return (result.rowCount ?? 0) > 0;
+}
+
+/**
+ * 이번 동기화 결과에 없는 Notion 페이지를 공지 대상에서 내립니다.
+ */
+export async function unpublishMissingNotionAssignments(
+    guildId: string,
+    keepPageIds: string[],
+): Promise<number> {
+    if (keepPageIds.length === 0) {
+        const result = await pool.query(
+            `UPDATE "Assignment"
+             SET "lastPublishedConfirmedAt" = NULL
+             WHERE "guildId" = $1
+               AND "notionPageId" IS NOT NULL
+               AND "lastPublishedConfirmedAt" IS NOT NULL`,
+            [guildId],
+        );
+        return result.rowCount ?? 0;
+    }
+
+    const result = await pool.query(
+        `UPDATE "Assignment"
+         SET "lastPublishedConfirmedAt" = NULL
+         WHERE "guildId" = $1
+           AND "notionPageId" IS NOT NULL
+           AND "lastPublishedConfirmedAt" IS NOT NULL
+           AND NOT ("notionPageId" = ANY($2::text[]))`,
+        [guildId, keepPageIds],
+    );
+
+    return result.rowCount ?? 0;
+}
+
+export async function upsertNotionSyncState(input: {
     guildId: string;
-    action: OutboxAction;
+    databaseId: string;
+    dataSourceId: string;
+    lastSyncedAt: Date;
 }): Promise<void> {
-    const key = `${input.guildId}:${input.assignmentId}:${input.action}`;
     await pool.query(
-        `INSERT INTO "assignment_sheet_outbox"
-             (assignment_id, guild_id, action, status, attempts, next_run_at, idempotency_key)
-         VALUES ($1, $2, $3, 'PENDING', 0, NOW(), $4)
-         ON CONFLICT (idempotency_key) DO UPDATE
-             SET status = 'PENDING',
-                 attempts = 0,
-                 error_message = NULL,
-                 next_run_at = NOW()`,
-        [input.assignmentId, input.guildId, input.action, key],
+        `INSERT INTO notion_sync_state
+            (guild_id, database_id, data_source_id, last_synced_at, updated_at)
+         VALUES ($1, $2, $3, $4, NOW())
+         ON CONFLICT (guild_id, data_source_id)
+         DO UPDATE SET
+            database_id = EXCLUDED.database_id,
+            last_synced_at = EXCLUDED.last_synced_at,
+            updated_at = NOW()`,
+        [input.guildId, input.databaseId, input.dataSourceId, input.lastSyncedAt],
     );
-}
-
-/**
- * PostgreSQL NOTIFY를 발행하여 워커를 즉시 깨웁니다.
- * enqueueOutbox 후에 호출합니다.
- */
-export async function notifySheetSync(payload: string): Promise<void> {
-    await pool.query("SELECT pg_notify($1, $2)", ["assignment_sheet_sync", payload]);
-}
-
-/**
- * PENDING 레코드를 최대 limit건 가져오면서 동시에 PROCESSING으로 잠급니다.
- * FOR UPDATE SKIP LOCKED — 동시 워커가 있어도 중복 처리되지 않습니다.
- */
-export async function fetchAndLockPendingBatch(limit: number): Promise<OutboxRecord[]> {
-    const result = await pool.query<OutboxRecord>(
-        `UPDATE "assignment_sheet_outbox"
-         SET status = 'PROCESSING'
-         WHERE id IN (
-             SELECT id FROM "assignment_sheet_outbox"
-             WHERE status = 'PENDING'
-               AND next_run_at <= NOW()
-             ORDER BY created_at ASC
-             LIMIT $1
-             FOR UPDATE SKIP LOCKED
-         )
-         RETURNING id, assignment_id, guild_id, action, attempts`,
-        [limit],
-    );
-    return result.rows;
-}
-
-/** 처리 성공 시 status를 DONE으로 업데이트합니다. */
-export async function markOutboxDone(ids: number[]): Promise<void> {
-    if (ids.length === 0) return;
-    await pool.query(
-        `UPDATE "assignment_sheet_outbox" SET status = 'DONE' WHERE id = ANY($1)`,
-        [ids],
-    );
-}
-
-/** 일시 실패 시 재시도 예약 — next_run_at과 attempts를 갱신합니다. */
-export async function markOutboxRetry(
-    id: number,
-    attempts: number,
-    nextRunAt: Date,
-    errorMessage: string,
-): Promise<void> {
-    await pool.query(
-        `UPDATE "assignment_sheet_outbox"
-         SET status = 'PENDING',
-             attempts = $2,
-             next_run_at = $3,
-             error_message = $4
-         WHERE id = $1`,
-        [id, attempts, nextRunAt, errorMessage],
-    );
-}
-
-/** 영구 실패(Fail-fast) 또는 재시도 한계 초과 시 Dead-letter로 이동합니다. */
-export async function markOutboxDead(id: number, errorMessage: string): Promise<void> {
-    await pool.query(
-        `UPDATE "assignment_sheet_outbox"
-         SET status = 'DEAD', error_message = $2
-         WHERE id = $1`,
-        [id, errorMessage],
-    );
-}
-
-/** Dead-letter 레코드 수를 조회합니다 (모니터링용). */
-export async function countDeadOutbox(): Promise<number> {
-    const result = await pool.query<{ count: string }>(
-        `SELECT COUNT(*) AS count FROM "assignment_sheet_outbox" WHERE status = 'DEAD'`,
-    );
-    return parseInt(result.rows[0]?.count ?? "0", 10);
 }

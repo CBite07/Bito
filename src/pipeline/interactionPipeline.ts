@@ -1,5 +1,5 @@
 import { Collection, Interaction } from "discord.js";
-import { handleAssignmentModalSubmit, handleAssignmentSync } from "../commands/assignment";
+import { handleAssignmentSync } from "../commands/assignment";
 import { handleFriendBookPagination, handleFriendModalSubmit } from "../commands/friend";
 import { Command } from "../commands/type";
 import { handleInviteCopy, handleRoleAssignment } from "../features/roleAssignment";
@@ -12,10 +12,6 @@ import {
 type CommandClient = {
     commands: Collection<string, Command>;
 };
-
-function isAssignmentModal(customId: string) {
-    return customId.startsWith("assignment_register_modal::") || customId.startsWith("assignment_edit_modal_");
-}
 
 function isFriendModal(customId: string) {
     return customId.startsWith("friend_register_modal");
@@ -89,13 +85,6 @@ async function handleModal(interaction: Interaction) {
     if (isFriendModal(interaction.customId)) {
         await executeInteractionSafely(interaction, interaction.customId, async () => {
             await handleFriendModalSubmit(interaction);
-        });
-        return true;
-    }
-
-    if (isAssignmentModal(interaction.customId)) {
-        await executeInteractionSafely(interaction, interaction.customId, async () => {
-            await handleAssignmentModalSubmit(interaction);
         });
         return true;
     }

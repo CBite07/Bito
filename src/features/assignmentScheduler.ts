@@ -13,7 +13,6 @@ import {
     listAssignmentsForScheduler,
     markAssignmentNotified,
 } from "../domains/assignment/repository";
-import { enqueueAssignmentSheetSync } from "./assignmentSheetSync";
 
 // 시간 상수 단위 (밀리초)
 const ONE_HOUR = 60 * 60 * 1000;
@@ -75,11 +74,6 @@ export function startAssignmentScheduler(client: Client) {
                 if (timeLeft <= 0) {
                     await cleanupAssignmentAlerts(client, task.id, task.title);
                     await deleteAssignmentBySystemId(task.id);
-                    enqueueAssignmentSheetSync({
-                        guildId: task.guildId,
-                        assignmentId: task.id,
-                        action: "DELETE",
-                    });
                     deletedAnyTask = true;
                     guildIdsToSync.add(task.guildId);
                     continue;

@@ -153,44 +153,44 @@ export async function initDB() {
         // Assignment 계열 스키마는 Drizzle schema/migration을 단일 소스로 관리합니다.
         const assignmentSchemaReady = await hasAssignmentSchema(client);
         if (assignmentSchemaReady) {
+            // Notion read-only 동기화에 필요한 컬럼을 런타임 보정합니다.
+            await client.query(`
+                ALTER TABLE "Assignment"
+                ADD COLUMN IF NOT EXISTS "notionPageId" TEXT;
+            `);
+            await client.query(`
+                ALTER TABLE "Assignment"
+                ADD COLUMN IF NOT EXISTS "notionLastEditedAt" TIMESTAMP;
+            `);
+            await client.query(`
+                ALTER TABLE "Assignment"
+                ADD COLUMN IF NOT EXISTS "lastPublishedConfirmedAt" TIMESTAMP;
+            `);
+            await client.query(`
+                CREATE UNIQUE INDEX IF NOT EXISTS "Assignment_guildId_notionPageId_key"
+                ON "Assignment" ("guildId", "notionPageId")
+                WHERE "notionPageId" IS NOT NULL;
+            `);
+            await client.query(`
+                CREATE INDEX IF NOT EXISTS "idx_assignment_guild_published_deadline"
+                ON "Assignment" ("guildId", "lastPublishedConfirmedAt", "deadline");
+            `);
             await syncAssignmentSequence(client);
         } else {
             console.warn("[DB] Assignment 스키마가 없습니다. `pnpm db:push` 또는 `pnpm db:migrate`를 먼저 실행해주세요.");
         }
 
-        // Sheets 동기화 아웃박스 테이블 (4단계 — 재시작 시 자동 생성)
         await client.query(`
-            CREATE TABLE IF NOT EXISTS "assignment_sheet_outbox" (
+            CREATE TABLE IF NOT EXISTS notion_sync_state (
                 id              SERIAL PRIMARY KEY,
-                assignment_id   INTEGER NOT NULL,
                 guild_id        TEXT NOT NULL,
-                action          TEXT NOT NULL CHECK (action IN ('UPSERT', 'DELETE')),
-                status          TEXT NOT NULL DEFAULT 'PENDING'
-                                CHECK (status IN ('PENDING', 'PROCESSING', 'DONE', 'DEAD')),
-                attempts        INTEGER NOT NULL DEFAULT 0,
-                error_message   TEXT,
-                created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                next_run_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                idempotency_key TEXT NOT NULL UNIQUE
+                database_id     TEXT NOT NULL,
+                data_source_id  TEXT NOT NULL,
+                last_synced_at  TIMESTAMPTZ,
+                updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (guild_id, data_source_id)
             );
         `);
-        await client.query(`
-            CREATE INDEX IF NOT EXISTS idx_outbox_status_next_run
-                ON "assignment_sheet_outbox" (status, next_run_at)
-                WHERE status IN ('PENDING', 'PROCESSING');
-        `);
-
-        // 재시작 시 PROCESSING 상태로 stuck된 레코드를 PENDING으로 복구 (4단계)
-        const recovered = await client.query(`
-            UPDATE "assignment_sheet_outbox"
-            SET status = 'PENDING', next_run_at = NOW()
-            WHERE status = 'PROCESSING'
-              AND created_at < NOW() - INTERVAL '10 minutes'
-            RETURNING id;
-        `);
-        if (recovered.rowCount && recovered.rowCount > 0) {
-            console.log(`[DB] Sheets 아웃박스: PROCESSING stuck 레코드 ${recovered.rowCount}건을 PENDING으로 복구했습니다.`);
-        }
 
         console.log("[DB] Tables initialized successfully.");
     } finally {

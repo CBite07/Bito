@@ -73,10 +73,13 @@ export const assignments = pgTable(
     {
         id: serial("id").primaryKey(),
         guildId: text("guildId").notNull(),
+        notionPageId: text("notionPageId"),
         title: text("title").notNull(),
         description: text("description"),
         suppliesDesc: text("supplies_desc"),
         deadline: timestamp("deadline", { mode: "date" }).notNull(),
+        notionLastEditedAt: timestamp("notionLastEditedAt", { mode: "date" }),
+        lastPublishedConfirmedAt: timestamp("lastPublishedConfirmedAt", { mode: "date" }),
         createdAt: timestamp("createdAt", { mode: "date" }).defaultNow(),
         notified2Days: boolean("notified2Days").default(false),
         notified1Day: boolean("notified1Day").default(false),
@@ -84,8 +87,14 @@ export const assignments = pgTable(
         type: text("type").default("과제"),
     },
     (table) => ({
+        guildNotionPageUnique: unique("Assignment_guildId_notionPageId_key").on(table.guildId, table.notionPageId),
         deadlineIdx: index("idx_assignment_deadline").on(table.deadline),
         guildDeadlineIdx: index("idx_assignment_guild_deadline").on(table.guildId, table.deadline),
+        guildPublishedDeadlineIdx: index("idx_assignment_guild_published_deadline").on(
+            table.guildId,
+            table.lastPublishedConfirmedAt,
+            table.deadline,
+        ),
     }),
 );
 
@@ -109,33 +118,6 @@ export const assignmentMessages = pgTable(
     }),
 );
 
-/**
- * Sheets 동기화 아웃박스 테이블 (4단계)
- * - PostgreSQL LISTEN/NOTIFY + Batch 처리 패턴의 영속 큐
- * - 재시작 후 PENDING 레코드 자동 복구
- * - idempotency_key로 중복 enqueue 방지
- */
-export const assignmentSheetOutbox = pgTable(
-    "assignment_sheet_outbox",
-    {
-        id: serial("id").primaryKey(),
-        assignmentId: integer("assignment_id").notNull(),
-        guildId: text("guild_id").notNull(),
-        action: text("action").notNull(), // 'UPSERT' | 'DELETE'
-        status: text("status").notNull().default("PENDING"), // 'PENDING' | 'PROCESSING' | 'DONE' | 'DEAD'
-        attempts: integer("attempts").notNull().default(0),
-        errorMessage: text("error_message"),
-        createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
-        nextRunAt: timestamp("next_run_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
-        idempotencyKey: text("idempotency_key").notNull(),
-    },
-    (table) => ({
-        idempotencyKeyUnique: unique("assignment_sheet_outbox_idempotency_key_key").on(
-            table.idempotencyKey,
-        ),
-        statusNextRunIdx: index("idx_outbox_status_next_run").on(table.status, table.nextRunAt),
-    }),
-);
 
 export const assignmentAlerts = pgTable(
     "AssignmentAlert",

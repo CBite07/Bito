@@ -50,21 +50,9 @@ assignment:
   managerId: "657943563941969953"
   channelId: "1481439809007259658"
   alertChannelId: "1481554746404896875"
-  sheets:
-    enabled: false
-    worksheetName: "Bito 과제 추적기"
-    # 폴링 폴백 간격 (LISTEN/NOTIFY 실패 시에만 사용, 단위: ms)
-    workerIntervalMs: 30000
-    maxRetries: 5
-    retryBaseDelayMs: 10000
-    # 배치 플러시 주기 — LISTEN 미사용 환경에서 틱 간격 (단위: ms, 기본 3000)
-    batchFlushIntervalMs: 3000
-    # 단일 배치 최대 처리 건수 — Sheets API Rate Limit 대응 (기본 50)
-    maxBatchSize: 50
-    # HTTP 429 Rate Limit 응답 시 Retry-After 헤더 없을 경우 기본 백오프 (단위: ms, 기본 60000)
-    rateLimitBackoffMs: 60000
-    # PostgreSQL LISTEN/NOTIFY 사용 여부 (false 시 폴링 전용 모드)
-    useListenNotify: true
+  notion:
+    enabled: true
+    pollIntervalSec: 60
   subjectOptions:
     - "컴퓨터 그래픽"
     - "영상 촬영 기초"
@@ -72,4 +60,3 @@ assignment:
     - "영상 편집 기초"
     - "커뮤니케이션 스킬"
     - "창의적 사고와 디자인 컨셉"
-    - "기타 교양 등등"
