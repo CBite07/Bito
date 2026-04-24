@@ -45,10 +45,4 @@ export function getNotionDatabaseId(): string | null {
     return id && id.length > 0 ? id : null;
 }
 
-export function getNotionPollIntervalSec(): number {
-    const raw = Number(process.env.NOTION_POLL_INTERVAL_SEC ?? 60);
-    if (!Number.isFinite(raw) || raw <= 0) {
-        return 60;
-    }
-    return Math.floor(raw);
-}
+

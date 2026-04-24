@@ -12,7 +12,6 @@ import { updateAssignmentMessage } from "../commands/assignment";
 import {
     getNotionClient,
     getNotionDatabaseId,
-    getNotionPollIntervalSec,
 } from "../integrations/notion/client";
 import { discoverDataSourceId } from "../integrations/notion/discovery";
 import { queryConfirmedAssignmentPages } from "../integrations/notion/repository";
@@ -137,13 +136,13 @@ export function startAssignmentNotionSyncScheduler(client: Client): void {
     const intervalSec =
         typeof configuredInterval === "number" && Number.isFinite(configuredInterval) && configuredInterval > 0
             ? Math.floor(configuredInterval)
-            : getNotionPollIntervalSec();
+            : 60; // config.yaml 미설정 시 기본값 60초
     timer = setInterval(() => {
         void syncOnce(client, "interval");
     }, intervalSec * 1000);
     timer.unref?.();
 
-    console.log(`[NotionSync] 스케줄러 시작 (interval=${intervalSec}s)`);
+    console.log(`[NotionSync] 스케줄러 시작 (interval=${intervalSec}s, 출처=config.yaml)`);
     void syncOnce(client, "startup");
 }
 
