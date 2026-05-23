@@ -53,31 +53,31 @@ attendance:
     - key: "iron"
       label: "아이언"
       requiredHours: 5
-      roleId: ""
+      roleId: "1507671757337657404"
     - key: "bronze"
       label: "브론즈"
       requiredHours: 10
-      roleId: ""
+      roleId: "1507671832159846452"
     - key: "silver"
       label: "실버"
       requiredHours: 30
-      roleId: ""
+      roleId: "1507671869611053117"
     - key: "gold"
       label: "골드"
       requiredHours: 50
-      roleId: ""
+      roleId: "1507671910568169602"
     - key: "platinum"
       label: "플래티넘"
       requiredHours: 100
-      roleId: ""
+      roleId: "1507671974007148575"
     - key: "emerald"
       label: "에메랄드"
       requiredHours: 500
-      roleId: ""
+      roleId: "1507672037475356712"
     - key: "diamond"
       label: "다이아몬드"
       requiredHours: 1000
-      roleId: ""
+      roleId: "1507672065505886350"
 
 # 학교 홈페이지
 schoolHomepage: "https://www.daelim.ac.kr/intro.do"

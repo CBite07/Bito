@@ -1,10 +1,44 @@
-import { Client, TextChannel, EmbedBuilder } from "discord.js";
+import { Client, Embed, EmbedBuilder, type APIEmbed } from "discord.js";
 import axios from "axios";
 import cron from "node-cron";
 import { loadConfig } from "../utils/config";
 
 // 코너 이름 매핑 (CNM11 ~ CNM19)
 const CORNER_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+type SendMenuOptions = {
+    notify: boolean;
+    skipIfUnchanged: boolean;
+};
+
+type ComparableEmbed = {
+    title: string | null;
+    description: string | null;
+    color: number | null;
+    url: string | null;
+    fields: { name: string; value: string; inline: boolean }[];
+};
+
+function normalizeEmbedForComparison(embed: Embed | EmbedBuilder): ComparableEmbed {
+    const data: APIEmbed = embed.toJSON();
+
+    return {
+        title: data.title ?? null,
+        description: data.description ?? null,
+        color: data.color ?? null,
+        url: data.url ?? null,
+        fields: (data.fields ?? []).map((field) => ({
+            name: field.name,
+            value: field.value,
+            inline: field.inline ?? false,
+        })),
+    };
+}
+
+function isSameCafeteriaEmbed(existingEmbed: Embed, nextEmbed: EmbedBuilder): boolean {
+    return JSON.stringify(normalizeEmbedForComparison(existingEmbed)) ===
+        JSON.stringify(normalizeEmbedForComparison(nextEmbed));
+}
 
 function formatTargetDayName(targetDate: Date): string {
     const kstOptions = { timeZone: "Asia/Seoul", weekday: "long" as const, year: "numeric" as const, month: "long" as const, day: "numeric" as const };
@@ -186,7 +220,7 @@ export function startCafeteriaScheduler(client: Client) {
             isRunning = true;
             console.log(`[Cafeteria] Running scheduled menu fetch: ${schedule}`);
             try {
-                await fetchAndSendMenu(client, channelId);
+                await fetchAndSendMenu(client, channelId, { notify: true, skipIfUnchanged: true });
             } finally {
                 isRunning = false;
             }
@@ -207,10 +241,10 @@ export async function syncTodayCafeteriaMessage(client: Client) {
         return;
     }
 
-    await fetchAndSendMenu(client, channelId);
+    await fetchAndSendMenu(client, channelId, { notify: false, skipIfUnchanged: true });
 }
 
-async function fetchAndSendMenu(client: Client, channelId: string) {
+async function fetchAndSendMenu(client: Client, channelId: string, options: SendMenuOptions) {
     try {
         const embed = await getCafeteriaMenu(0);
 
@@ -219,33 +253,47 @@ async function fetchAndSendMenu(client: Client, channelId: string) {
             return;
         }
 
-        const channel = await client.channels.fetch(channelId) as TextChannel;
-        if (channel) {
-            try {
-                // 기존 학식 안내 메시지만 정리하여 다른 대화는 보존합니다.
-                const fetched = await channel.messages.fetch({ limit: 50 });
-                const cafeteriaMessages = fetched.filter((message) => {
-                    if (message.author.id !== client.user?.id) return false;
-                    if (!message.embeds.length) return false;
-                    const title = message.embeds[0].title || "";
-                    return title.startsWith("🍽️ 대림대학교 학식 안내");
-                });
-
-                for (const [, message] of cafeteriaMessages) {
-                    await message.delete().catch(() => {});
-                }
-            } catch (err) {
-                console.error("[Cafeteria] Error clearing channel messages:", err);
-            }
-
-            const hasMenu = embed.data.color === 0xFF7F50;
-            const content = hasMenu ? "@here 🍱 **오늘의 학식 식단표가 도착했습니다!**" : undefined;
-
-            await channel.send({ content, embeds: [embed] });
-            console.log("[Cafeteria] Menu sent successfully.");
-        } else {
+        const channel = await client.channels.fetch(channelId);
+        if (!channel || !channel.isTextBased() || !("messages" in channel) || !("send" in channel)) {
             console.error(`[Cafeteria] Channel not found: ${channelId}`);
+            return;
         }
+
+        const fetched = await channel.messages.fetch({ limit: 50 });
+        const cafeteriaMessages = fetched.filter((message) => {
+            if (message.author.id !== client.user?.id) return false;
+            if (!message.embeds.length) return false;
+            const title = message.embeds[0].title || "";
+            return title.startsWith("🍽️ 대림대학교 학식 안내");
+        });
+        const latestCafeteriaMessage = cafeteriaMessages
+            .sort((a, b) => b.createdTimestamp - a.createdTimestamp)
+            .first();
+
+        if (
+            options.skipIfUnchanged &&
+            latestCafeteriaMessage?.embeds[0] &&
+            isSameCafeteriaEmbed(latestCafeteriaMessage.embeds[0], embed)
+        ) {
+            console.log("[Cafeteria] 기존 학식 메시지와 내용이 같아 재전송을 건너뜁니다.");
+            return;
+        }
+
+        for (const [, message] of cafeteriaMessages) {
+            await message.delete().catch(() => {});
+        }
+
+        const hasMenu = embed.data.color === 0xFF7F50;
+        const content = options.notify && hasMenu
+            ? "@here 🍱 **오늘의 학식 식단표가 도착했습니다!**"
+            : undefined;
+
+        await channel.send({
+            content,
+            embeds: [embed],
+            allowedMentions: options.notify ? { parse: ["everyone"] } : { parse: [] },
+        });
+        console.log(options.notify ? "[Cafeteria] Menu sent successfully." : "[Cafeteria] Menu synced without notification.");
     } catch (error) {
         console.error("[Cafeteria] Error sending menu:", error);
     }

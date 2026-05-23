@@ -13,7 +13,8 @@ module.exports = {
             time: true,
             env: {
                 NODE_ENV: 'production',
-                REGISTER_COMMANDS_ON_BOOT: 'true',
+                DEPLOY_COMMANDS_ON_BOOT: 'true',
+                REGISTER_COMMANDS_ON_BOOT: 'false',
                 DISCORD_COMMAND_SCOPE: 'guild',
             }
         },

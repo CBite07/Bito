@@ -1,8 +1,6 @@
 import {
     Client,
-    SlashCommandBuilder,
     EmbedBuilder,
-    ChatInputCommandInteraction,
     ModalBuilder,
     TextInputBuilder,
     TextInputStyle,
@@ -14,7 +12,6 @@ import {
     ButtonInteraction,
     MessageFlags,
 } from "discord.js";
-import { Command } from "./type";
 import pool from "../utils/db";
 import { loadConfig } from "../utils/config";
 import { replyEphemeral, requireGuildId } from "../utils/command";
@@ -39,6 +36,7 @@ function formatPhoneNumber(number: string): string {
 }
 
 const updatingFriendBookGuilds = new Set<string>();
+const FRIEND_REGISTER_MODAL_PREFIX = "friend_register_modal_";
 const FRIEND_SEARCH_MODAL_PREFIX = "friend_search_modal_";
 const FRIEND_SEARCH_INPUT_ID = "friend_search_name";
 const FRIEND_BOOK_ITEMS_PER_PAGE = 1;
@@ -102,6 +100,67 @@ async function listFriendProfiles(guildId: string) {
     );
 }
 
+async function getFriendProfile(guildId: string, userId: string) {
+    const result = await pool.query<ProfileRow>(
+        `SELECT * FROM "Profile" WHERE "guildId" = $1 AND "userId" = $2`,
+        [guildId, userId],
+    );
+
+    return result.rows[0] ?? null;
+}
+
+function buildFriendRegisterModal(targetUserId: string, targetUsername: string, profile: ProfileRow | null) {
+    const modalTitle = profile ? "수첩 수정" : "수첩 등록";
+    const modal = new ModalBuilder()
+        .setCustomId(`${FRIEND_REGISTER_MODAL_PREFIX}${targetUserId}`)
+        .setTitle(`${modalTitle} - ${targetUsername.substring(0, 25)}`);
+
+    const bdayInput = new TextInputBuilder()
+        .setCustomId("bday")
+        .setLabel("생일 (예: 5/12 혹은 0512)")
+        .setStyle(TextInputStyle.Short)
+        .setRequired(false)
+        .setPlaceholder("MM/DD");
+
+    if (profile?.month && profile?.day) bdayInput.setValue(`${profile.month}/${profile.day}`);
+
+    const phoneInput = new TextInputBuilder()
+        .setCustomId("phone")
+        .setLabel("전화번호")
+        .setStyle(TextInputStyle.Short)
+        .setRequired(false)
+        .setPlaceholder("010-1234-5678");
+
+    if (profile?.phone) phoneInput.setValue(profile.phone);
+
+    const instaInput = new TextInputBuilder()
+        .setCustomId("insta")
+        .setLabel("인스타그램")
+        .setStyle(TextInputStyle.Short)
+        .setRequired(false)
+        .setPlaceholder("아이디만 입력. ex: Bito_ig");
+
+    if (profile?.instagram) instaInput.setValue(profile.instagram);
+
+    const etaInput = new TextInputBuilder()
+        .setCustomId("eta")
+        .setLabel("에브리타임 아이디")
+        .setStyle(TextInputStyle.Short)
+        .setRequired(false)
+        .setPlaceholder("에타 아이디 입력");
+
+    if (profile?.everytime) etaInput.setValue(profile.everytime);
+
+    modal.addComponents(
+        new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(bdayInput),
+        new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(phoneInput),
+        new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(instaInput),
+        new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(etaInput),
+    );
+
+    return modal;
+}
+
 function findClosestFriendProfile(profiles: ProfileRow[], normalizedQuery: string): FriendSearchMatch | null {
     let bestMatch: FriendSearchMatch | null = null;
     const queryLength = getCharacterLength(normalizedQuery);
@@ -141,6 +200,28 @@ function findClosestFriendProfile(profiles: ProfileRow[], normalizedQuery: strin
     return bestMatch;
 }
 
+function resolvePageAfterProfileDeletion(profiles: ProfileRow[], deletedUserId: string, currentPage: number): number {
+    const totalProfilesAfterDelete = Math.max(0, profiles.length - 1);
+    if (totalProfilesAfterDelete === 0) return 1;
+
+    const deletedIndex = profiles.findIndex((profile) => profile.userId === deletedUserId);
+    const selectedIndex = Math.max(0, currentPage - 1);
+
+    if (deletedIndex === -1) {
+        return Math.min(currentPage, totalProfilesAfterDelete);
+    }
+
+    if (deletedIndex === selectedIndex) {
+        return Math.min(currentPage, totalProfilesAfterDelete);
+    }
+
+    if (deletedIndex < selectedIndex) {
+        return Math.max(1, Math.min(currentPage - 1, totalProfilesAfterDelete));
+    }
+
+    return Math.min(currentPage, totalProfilesAfterDelete);
+}
+
 export async function buildFriendBookPayload(guildId: string, page: number = 1, client?: Client) {
     const allProfiles = await listFriendProfiles(guildId);
 
@@ -155,7 +236,11 @@ export async function buildFriendBookPayload(guildId: string, page: number = 1, 
     const mainEmbed = new EmbedBuilder()
         .setColor(0xffc0cb)
         .setTitle("📖 우리들의 친구수첩")
-        .setDescription("모두와 더 가까워지는 시간 💖\n`/친구수첩 등록`을 이용해 내 정보를 작성해보세요!");
+        .setDescription(
+            "모두와 더 가까워지는 시간 💖\n" +
+            "아래 **등록** 버튼으로 내 정보를 작성하거나 수정할 수 있어요.\n" +
+            "입력한 정보는 찬빈이의 개인 서버 DB에만 저장되며, 외부 공유 서버나 제3자에게 공개되지 않습니다.",
+        );
 
     if (allProfiles.rows.length === 0) {
         mainEmbed.addFields({ name: "알림", value: "❌ 아직 수첩을 쓴 친구가 없어요! 첫 번째로 적어볼까요? ✨" });
@@ -241,7 +326,18 @@ export async function buildFriendBookPayload(guildId: string, page: number = 1, 
         embeds.push(profileEmbed);
     }
 
-    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    const actionRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+             .setCustomId("friendbook_register")
+             .setLabel("등록")
+             .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+             .setCustomId(`friendbook_delete_${page}`)
+             .setLabel("삭제")
+             .setStyle(ButtonStyle.Danger),
+    );
+
+    const paginationRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
              .setCustomId(`friendbook_prev_${page}`)
              .setLabel('◀ 이전')
@@ -259,10 +355,10 @@ export async function buildFriendBookPayload(guildId: string, page: number = 1, 
              .setDisabled(page === totalPages || allProfiles.rows.length === 0)
     );
 
-    return { embeds, components: [row] };
+    return { embeds, components: [actionRow, paginationRow] };
 }
 
-export async function updateFriendListMessage(client: Client, guildId: string) {
+export async function updateFriendListMessage(client: Client, guildId: string, page: number = 1) {
     if (updatingFriendBookGuilds.has(guildId)) return;
     updatingFriendBookGuilds.add(guildId);
     try {
@@ -277,7 +373,7 @@ export async function updateFriendListMessage(client: Client, guildId: string) {
         if (!fetchedChannel || !fetchedChannel.isTextBased() || !("send" in fetchedChannel)) return;
         const channel = fetchedChannel;
 
-        const payload = await buildFriendBookPayload(guildId, 1, client);
+        const payload = await buildFriendBookPayload(guildId, page, client);
 
         const messages = await channel.messages.fetch({ limit: 10 });
         const botMessage = messages.find((message) =>
@@ -287,9 +383,10 @@ export async function updateFriendListMessage(client: Client, guildId: string) {
         );
 
         if (botMessage) {
-            await botMessage.delete();
+            await botMessage.edit(payload);
+        } else {
+            await channel.send({ ...payload, flags: MessageFlags.SuppressNotifications });
         }
-        await channel.send({ ...payload, flags: MessageFlags.SuppressNotifications });
     } catch (error) {
         console.error("[Friend] 수첩 목록 업데이트 실패:", error);
     } finally {
@@ -301,9 +398,69 @@ export async function handleFriendBookPagination(interaction: ButtonInteraction)
     const guildId = await requireGuildId(interaction);
     if (!guildId) return;
 
-    const [, action, pageStr] = interaction.customId.split("_");
-    let targetPage = parseInt(pageStr, 10);
+    const [, action, firstArg, secondArg] = interaction.customId.split("_");
+    const pageToken = secondArg ?? firstArg;
+    let targetPage = parseInt(pageToken ?? "", 10);
     if (!Number.isFinite(targetPage)) targetPage = 1;
+
+    if (action === "register") {
+        const targetMember = await interaction.guild?.members.fetch(interaction.user.id).catch(() => null);
+        const targetUsername = targetMember?.displayName || interaction.user.username;
+        const profile = await getFriendProfile(guildId, interaction.user.id);
+        const modal = buildFriendRegisterModal(interaction.user.id, targetUsername, profile);
+        await interaction.showModal(modal);
+        return;
+    }
+
+    if (action === "delete") {
+        if (firstArg === "cancel") {
+            await interaction.update({ content: "삭제를 취소했어요.", components: [] });
+            return;
+        }
+
+        if (firstArg !== "confirm") {
+            const confirmRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+                new ButtonBuilder()
+                    .setCustomId(`friendbook_delete_confirm_${targetPage}`)
+                    .setLabel("삭제하기")
+                    .setStyle(ButtonStyle.Danger),
+                new ButtonBuilder()
+                    .setCustomId(`friendbook_delete_cancel_${targetPage}`)
+                    .setLabel("취소")
+                    .setStyle(ButtonStyle.Secondary),
+            );
+
+            await interaction.reply({
+                content: "정말 친구수첩 기록을 삭제하시겠어요? 삭제한 내용은 되돌릴 수 없어요.",
+                components: [confirmRow],
+                flags: MessageFlags.Ephemeral,
+            });
+            return;
+        }
+
+        await interaction.deferUpdate();
+
+        const profile = await getFriendProfile(guildId, interaction.user.id);
+        if (!profile) {
+            await interaction.editReply({ content: "❌ 삭제할 수첩 기록이 없어요.", components: [] });
+            return;
+        }
+
+        const profilesBeforeDelete = await listFriendProfiles(guildId);
+        const nextPage = resolvePageAfterProfileDeletion(profilesBeforeDelete.rows, interaction.user.id, targetPage);
+
+        await pool.query(
+            `DELETE FROM "Profile" WHERE "guildId" = $1 AND "userId" = $2`,
+            [guildId, interaction.user.id],
+        );
+
+        await interaction.editReply({
+            content: `🗑️ **${profile.username}** 친구의 기록을 수첩에서 지웠어요.`,
+            components: [],
+        });
+        await updateFriendListMessage(interaction.client, guildId, nextPage);
+        return;
+    }
 
     if (action === "search") {
         const modal = new ModalBuilder()
@@ -393,15 +550,16 @@ export const handleFriendModalSubmit = async (interaction: ModalSubmitInteractio
         return;
     }
 
-    if (!interaction.customId.startsWith("friend_register_modal")) return;
+    if (!interaction.customId.startsWith(FRIEND_REGISTER_MODAL_PREFIX)) return;
 
     try {
         const guildId = await requireGuildId(interaction);
         if (!guildId) return;
 
-        const targetUserId = interaction.customId.split("_")[3]; // customId: friend_register_modal_userId
+        const targetUserId = interaction.customId.replace(FRIEND_REGISTER_MODAL_PREFIX, "");
         const targetMember = await interaction.guild?.members.fetch(targetUserId).catch(() => null);
         const targetUsername = targetMember?.displayName || interaction.user.username; // fallback since we don't know the exact username if fetch fails
+        const existingProfile = await getFriendProfile(guildId, targetUserId);
 
         const bdayInput = interaction.fields.getTextInputValue("bday").trim();
         const phoneInput = interaction.fields.getTextInputValue("phone").trim();
@@ -446,7 +604,7 @@ export const handleFriendModalSubmit = async (interaction: ModalSubmitInteractio
 
         const embed = new EmbedBuilder()
             .setColor(0xffa500)
-            .setTitle("💖 수첩에 예쁘게 적었어요!")
+            .setTitle(existingProfile ? "💖 수첩 내용을 수정했어요!" : "💖 수첩에 예쁘게 적었어요!")
             .setDescription(`**${targetUsername}** 친구의 수첩 내용이에요 ✨`)
             .addFields(
                 { name: "🎂 생일", value: month && day ? `${month}월 ${day}일` : "비공개 🤫", inline: true },
@@ -463,114 +621,4 @@ export const handleFriendModalSubmit = async (interaction: ModalSubmitInteractio
         console.error(error);
         await replyEphemeral(interaction, "❌ 오류가 발생했습니다.");
     }
-};
-
-export const friendCommand: Command = {
-    data: new SlashCommandBuilder()
-        .setName("친구수첩")
-        .setDescription("우리들의 친근한 연락처와 생일을 관리해요! (정보라는 말 대신 친구수첩 💖)")
-        .addSubcommand((sub) =>
-            sub
-                .setName("등록")
-                .setDescription("내 프로필을 수첩에 예쁘게 적어넣어요. (모달 창이 열려요!)")
-        )
-        .addSubcommand((sub) =>
-            sub
-                .setName("삭제")
-                .setDescription("수첩에서 내 이름을 지웁니다.")
-        ),
-
-    async execute(interaction: ChatInputCommandInteraction) {
-        const subcommand = interaction.options.getSubcommand();
-        const guildId = await requireGuildId(interaction);
-        if (!guildId) return;
-
-        const targetUser = interaction.user;
-
-        try {
-            if (subcommand === "등록") {
-                // 기존 정보 조회
-                const exists = await pool.query(
-                    `SELECT * FROM "Profile" WHERE "guildId" = $1 AND "userId" = $2`,
-                    [guildId, targetUser.id]
-                );
-
-                const row = exists.rows[0];
-
-                const modal = new ModalBuilder()
-                    .setCustomId(`friend_register_modal_${targetUser.id}`)
-                    .setTitle(`수첩 등록 - ${targetUser.username.substring(0, 25)}`);
-
-                const bdayInput = new TextInputBuilder()
-                    .setCustomId('bday')
-                    .setLabel('생일 (예: 5/12 혹은 0512)')
-                    .setStyle(TextInputStyle.Short)
-                    .setRequired(false)
-                    .setPlaceholder('MM/DD');
-
-                // Fill value if exists
-                if (row?.month && row?.day) bdayInput.setValue(`${row.month}/${row.day}`);
-
-                const phoneInput = new TextInputBuilder()
-                    .setCustomId('phone')
-                    .setLabel('전화번호')
-                    .setStyle(TextInputStyle.Short)
-                    .setRequired(false)
-                    .setPlaceholder('010-1234-5678');
-
-                if (row?.phone) phoneInput.setValue(row.phone);
-
-                const instaInput = new TextInputBuilder()
-                    .setCustomId('insta')
-                    .setLabel('인스타그램')
-                    .setStyle(TextInputStyle.Short)
-                    .setRequired(false)
-                    .setPlaceholder('아이디만 입력. ex: Bito_ig');
-
-                if (row?.instagram) instaInput.setValue(row.instagram);
-
-                const etaInput = new TextInputBuilder()
-                    .setCustomId('eta')
-                    .setLabel('에브리타임 아이디')
-                    .setStyle(TextInputStyle.Short)
-                    .setRequired(false)
-                    .setPlaceholder('에타 아이디 입력');
-
-                if (row?.everytime) etaInput.setValue(row.everytime);
-
-                modal.addComponents(
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(bdayInput),
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(phoneInput),
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(instaInput),
-                    new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(etaInput)
-                );
-
-                await interaction.showModal(modal);
-
-            } else if (subcommand === "삭제") {
-                const exists = await pool.query(
-                    `SELECT username FROM "Profile" WHERE "guildId" = $1 AND "userId" = $2`,
-                    [guildId, targetUser.id]
-                );
-
-                if (exists.rows.length === 0) {
-                    await replyEphemeral(interaction, "❌ 수첩 기록이 없어요!");
-                    return;
-                }
-
-                await pool.query(
-                    `DELETE FROM "Profile" WHERE "guildId" = $1 AND "userId" = $2`,
-                    [guildId, targetUser.id]
-                );
-
-                await interaction.reply({
-                    content: `🗑️ **${exists.rows[0].username}** 친구의 기록을 수첩에서 지웠어요 😢`,
-                });
-                await updateFriendListMessage(interaction.client, guildId);
-            }
-        } catch (error) {
-            console.error(error);
-            await replyEphemeral(interaction, "❌ 오류가 발생했습니다.");
-        }
-    },
 };
