@@ -1,4 +1,4 @@
-import { boolean, index, integer, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { date, index, integer, pgTable, serial, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 
 export const phoneNumbers = pgTable(
@@ -68,73 +68,66 @@ export const profiles = pgTable(
     }),
 );
 
-export const assignments = pgTable(
-    "Assignment",
+export const attendanceUsers = pgTable(
+    "AttendanceUser",
     {
         id: serial("id").primaryKey(),
         guildId: text("guildId").notNull(),
-        notionPageId: text("notionPageId"),
-        title: text("title").notNull(),
-        description: text("description"),
-        suppliesDesc: text("supplies_desc"),
-        deadline: timestamp("deadline", { mode: "date" }).notNull(),
-        notionLastEditedAt: timestamp("notionLastEditedAt", { mode: "date" }),
-        lastPublishedConfirmedAt: timestamp("lastPublishedConfirmedAt", { mode: "date" }),
+        userId: text("userId").notNull(),
+        username: text("username").notNull(),
+        totalSeconds: integer("totalSeconds").notNull().default(0),
+        completedDays: integer("completedDays").notNull().default(0),
+        tierKey: text("tierKey"),
+        cappedAt: timestamp("cappedAt", { mode: "date" }),
         createdAt: timestamp("createdAt", { mode: "date" }).defaultNow(),
-        notified2Days: boolean("notified2Days").default(false),
-        notified1Day: boolean("notified1Day").default(false),
-        notified1Hour: boolean("notified1Hour").default(false),
-        type: text("type").default("과제"),
+        updatedAt: timestamp("updatedAt", { mode: "date" }).defaultNow(),
     },
     (table) => ({
-        guildNotionPageUnique: unique("Assignment_guildId_notionPageId_key").on(table.guildId, table.notionPageId),
-        deadlineIdx: index("idx_assignment_deadline").on(table.deadline),
-        guildDeadlineIdx: index("idx_assignment_guild_deadline").on(table.guildId, table.deadline),
-        guildPublishedDeadlineIdx: index("idx_assignment_guild_published_deadline").on(
+        guildUserUnique: unique("AttendanceUser_guildId_userId_key").on(table.guildId, table.userId),
+        guildTotalIdx: index("idx_attendance_user_guild_total").on(
             table.guildId,
-            table.lastPublishedConfirmedAt,
-            table.deadline,
+            table.totalSeconds,
+            table.completedDays,
         ),
     }),
 );
 
-export const assignmentMessages = pgTable(
-    "AssignmentMessage",
+export const attendanceDaily = pgTable(
+    "AttendanceDaily",
     {
         id: serial("id").primaryKey(),
         guildId: text("guildId").notNull(),
-        channelId: text("channelId").notNull(),
-        messageId: text("messageId").notNull(),
-        position: integer("position").notNull(),
+        userId: text("userId").notNull(),
+        localDate: date("localDate").notNull(),
+        creditedSeconds: integer("creditedSeconds").notNull().default(0),
+        completedAt: timestamp("completedAt", { mode: "date" }),
         createdAt: timestamp("createdAt", { mode: "date" }).defaultNow(),
+        updatedAt: timestamp("updatedAt", { mode: "date" }).defaultNow(),
     },
     (table) => ({
-        messageIdUnique: unique("AssignmentMessage_messageId_key").on(table.messageId),
-        guildChannelPositionUnique: unique("AssignmentMessage_guildId_channelId_position_key").on(
+        guildUserDateUnique: unique("AttendanceDaily_guildId_userId_localDate_key").on(
             table.guildId,
-            table.channelId,
-            table.position,
+            table.userId,
+            table.localDate,
         ),
+        guildDateIdx: index("idx_attendance_daily_guild_date").on(table.guildId, table.localDate),
     }),
 );
 
-
-export const assignmentAlerts = pgTable(
-    "AssignmentAlert",
+export const attendanceActiveSessions = pgTable(
+    "AttendanceActiveSession",
     {
         id: serial("id").primaryKey(),
-        assignmentId: integer("assignmentId").notNull(),
         guildId: text("guildId").notNull(),
+        userId: text("userId").notNull(),
         channelId: text("channelId").notNull(),
-        messageId: text("messageId").notNull(),
-        notifyType: text("notifyType").notNull(),
+        startedAt: timestamp("startedAt", { mode: "date" }).notNull(),
+        lastAccruedAt: timestamp("lastAccruedAt", { mode: "date" }).notNull(),
         createdAt: timestamp("createdAt", { mode: "date" }).defaultNow(),
+        updatedAt: timestamp("updatedAt", { mode: "date" }).defaultNow(),
     },
     (table) => ({
-        messageIdUnique: unique("AssignmentAlert_messageId_key").on(table.messageId),
-        assignmentNotifyUnique: unique("AssignmentAlert_assignmentId_notifyType_key").on(
-            table.assignmentId,
-            table.notifyType,
-        ),
+        guildUserUnique: unique("AttendanceActiveSession_guildId_userId_key").on(table.guildId, table.userId),
+        lastAccruedIdx: index("idx_attendance_active_last_accrued").on(table.lastAccruedAt),
     }),
 );

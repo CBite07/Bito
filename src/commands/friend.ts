@@ -39,6 +39,9 @@ function formatPhoneNumber(number: string): string {
 }
 
 const updatingFriendBookGuilds = new Set<string>();
+const FRIEND_SEARCH_MODAL_PREFIX = "friend_search_modal_";
+const FRIEND_SEARCH_INPUT_ID = "friend_search_name";
+const FRIEND_BOOK_ITEMS_PER_PAGE = 1;
 
 type ProfileRow = {
     guildId: string;
@@ -52,20 +55,101 @@ type ProfileRow = {
 };
 
 type UpcomingBirthdayRow = ProfileRow & { sortNum: number };
+type FriendSearchMatch = { profile: ProfileRow; index: number; rank: number; distance: number };
+
+function normalizeFriendSearchValue(value: string): string {
+    return value.trim().replace(/\s+/g, "").toLocaleLowerCase("ko-KR");
+}
+
+function getCharacterLength(value: string): number {
+    return Array.from(value).length;
+}
+
+function getLevenshteinDistance(sourceValue: string, targetValue: string): number {
+    const source = Array.from(sourceValue);
+    const target = Array.from(targetValue);
+
+    if (source.length === 0) return target.length;
+    if (target.length === 0) return source.length;
+
+    const previous = Array.from({ length: target.length + 1 }, (_, index) => index);
+    const current = new Array<number>(target.length + 1);
+
+    for (let sourceIndex = 1; sourceIndex <= source.length; sourceIndex += 1) {
+        current[0] = sourceIndex;
+
+        for (let targetIndex = 1; targetIndex <= target.length; targetIndex += 1) {
+            const cost = source[sourceIndex - 1] === target[targetIndex - 1] ? 0 : 1;
+            current[targetIndex] = Math.min(
+                previous[targetIndex] + 1,
+                current[targetIndex - 1] + 1,
+                previous[targetIndex - 1] + cost,
+            );
+        }
+
+        for (let index = 0; index <= target.length; index += 1) {
+            previous[index] = current[index];
+        }
+    }
+
+    return previous[target.length];
+}
+
+async function listFriendProfiles(guildId: string) {
+    return pool.query<ProfileRow>(
+        `SELECT * FROM "Profile" WHERE "guildId" = $1 ORDER BY username ASC`,
+        [guildId],
+    );
+}
+
+function findClosestFriendProfile(profiles: ProfileRow[], normalizedQuery: string): FriendSearchMatch | null {
+    let bestMatch: FriendSearchMatch | null = null;
+    const queryLength = getCharacterLength(normalizedQuery);
+
+    for (const [index, profile] of profiles.entries()) {
+        const normalizedName = normalizeFriendSearchValue(profile.username);
+        const nameLength = getCharacterLength(normalizedName);
+        let rank = 2;
+        let distance = getLevenshteinDistance(normalizedQuery, normalizedName);
+        let isAllowedMatch = false;
+
+        if (normalizedName === normalizedQuery) {
+            rank = 0;
+            distance = 0;
+            isAllowedMatch = true;
+        } else if (normalizedName.includes(normalizedQuery) || normalizedQuery.includes(normalizedName)) {
+            rank = 1;
+            isAllowedMatch = Math.abs(nameLength - queryLength) <= 1;
+        } else {
+            isAllowedMatch = queryLength >= 3 && queryLength <= 4 && distance <= 1;
+        }
+
+        if (!isAllowedMatch) {
+            continue;
+        }
+
+        if (
+            !bestMatch ||
+            rank < bestMatch.rank ||
+            (rank === bestMatch.rank && distance < bestMatch.distance) ||
+            (rank === bestMatch.rank && distance === bestMatch.distance && index < bestMatch.index)
+        ) {
+            bestMatch = { profile, index, rank, distance };
+        }
+    }
+
+    return bestMatch;
+}
 
 export async function buildFriendBookPayload(guildId: string, page: number = 1, client?: Client) {
-    const allProfiles = await pool.query<ProfileRow>(
-        `SELECT * FROM "Profile" WHERE "guildId" = $1 ORDER BY username ASC`,
-        [guildId]
-    );
+    const allProfiles = await listFriendProfiles(guildId);
 
-    const itemsPerPage = 1;
-    const totalPages = Math.ceil(allProfiles.rows.length / itemsPerPage) || 1;
+    const totalPages = Math.ceil(allProfiles.rows.length / FRIEND_BOOK_ITEMS_PER_PAGE) || 1;
 
     if (page < 1) page = 1;
     if (page > totalPages) page = totalPages;
 
-    const start = (page - 1) * itemsPerPage;
+    const start = (page - 1) * FRIEND_BOOK_ITEMS_PER_PAGE;
     const embeds: EmbedBuilder[] = [];
 
     const mainEmbed = new EmbedBuilder()
@@ -164,6 +248,11 @@ export async function buildFriendBookPayload(guildId: string, page: number = 1, 
              .setStyle(ButtonStyle.Primary)
              .setDisabled(page === 1),
         new ButtonBuilder()
+             .setCustomId(`friendbook_search_${page}`)
+             .setLabel('🔎 검색')
+             .setStyle(ButtonStyle.Primary)
+             .setDisabled(allProfiles.rows.length === 0),
+        new ButtonBuilder()
              .setCustomId(`friendbook_next_${page}`)
              .setLabel('다음 ▶')
              .setStyle(ButtonStyle.Primary)
@@ -212,6 +301,30 @@ export async function handleFriendBookPagination(interaction: ButtonInteraction)
     const guildId = await requireGuildId(interaction);
     if (!guildId) return;
 
+    const [, action, pageStr] = interaction.customId.split("_");
+    let targetPage = parseInt(pageStr, 10);
+    if (!Number.isFinite(targetPage)) targetPage = 1;
+
+    if (action === "search") {
+        const modal = new ModalBuilder()
+            .setCustomId(`${FRIEND_SEARCH_MODAL_PREFIX}${targetPage}`)
+            .setTitle("친구 이름 검색");
+
+        const searchInput = new TextInputBuilder()
+            .setCustomId(FRIEND_SEARCH_INPUT_ID)
+            .setLabel("친구 이름 (4글자 이하)")
+            .setStyle(TextInputStyle.Short)
+            .setRequired(true)
+            .setPlaceholder("예: 박찬빈");
+
+        modal.addComponents(
+            new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(searchInput),
+        );
+
+        await interaction.showModal(modal);
+        return;
+    }
+
     try {
         // 빠른 응답(디스코드 3초 타임아웃 방지)을 위해 먼저 deferUpdate 처리
         await interaction.deferUpdate();
@@ -220,9 +333,6 @@ export async function handleFriendBookPagination(interaction: ButtonInteraction)
         return;
     }
 
-    const [, action, pageStr] = interaction.customId.split("_");
-    let targetPage = parseInt(pageStr, 10);
-    
     if (action === "prev") targetPage -= 1;
     if (action === "next") targetPage += 1;
 
@@ -235,6 +345,54 @@ export async function handleFriendBookPagination(interaction: ButtonInteraction)
 }
 
 export const handleFriendModalSubmit = async (interaction: ModalSubmitInteraction) => {
+    if (interaction.customId.startsWith(FRIEND_SEARCH_MODAL_PREFIX)) {
+        try {
+            const guildId = await requireGuildId(interaction);
+            if (!guildId) return;
+
+            const rawSearchName = interaction.fields.getTextInputValue(FRIEND_SEARCH_INPUT_ID);
+            const normalizedSearchName = normalizeFriendSearchValue(rawSearchName);
+
+            if (!normalizedSearchName) {
+                await replyEphemeral(interaction, "❌ 이름을 입력해주세요.");
+                return;
+            }
+
+            if (getCharacterLength(normalizedSearchName) >= 5) {
+                await replyEphemeral(interaction, "❌ 친구 이름은 4글자 이하로 입력해주세요.");
+                return;
+            }
+
+            if (!interaction.message) {
+                await replyEphemeral(interaction, "❌ 검색할 친구수첩 메시지를 찾을 수 없어요. 검색 버튼에서 다시 시도해주세요.");
+                return;
+            }
+
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+            const allProfiles = await listFriendProfiles(guildId);
+            if (allProfiles.rows.length === 0) {
+                await interaction.editReply({ content: "❌ 아직 수첩을 쓴 친구가 없어요." });
+                return;
+            }
+
+            const match = findClosestFriendProfile(allProfiles.rows, normalizedSearchName);
+            if (!match) {
+                await interaction.editReply({ content: "❌ 등록된 친구를 찾지 못했어요. 이름을 다시 확인해주세요." });
+                return;
+            }
+
+            const targetPage = Math.floor(match.index / FRIEND_BOOK_ITEMS_PER_PAGE) + 1;
+            const payload = await buildFriendBookPayload(guildId, targetPage, interaction.client);
+            await interaction.message.edit(payload);
+            await interaction.editReply({ content: `🔎 가장 가까운 결과: **${match.profile.username}**` });
+        } catch (error) {
+            console.error(error);
+            await replyEphemeral(interaction, "❌ 검색 중 오류가 발생했습니다.");
+        }
+        return;
+    }
+
     if (!interaction.customId.startsWith("friend_register_modal")) return;
 
     try {

@@ -41,24 +41,18 @@ export type AppConfig = {
         channelId?: string;
         cronSchedule?: string;
     };
-    assignment?: {
-        managerId?: string;
-        channelId?: string;
-        listChannelId?: string;
-        alertChannelId?: string;
-        notion?: {
-            enabled?: boolean;
-            pollIntervalSec?: number;
-            databaseId?: string;
-            dataSourceId?: string;
-        };
-        subjectOptions?: Array<
-            | string
-            | {
-                label: string;
-                value?: string;
-            }
-        >;
+    attendance?: {
+        enabled?: boolean;
+        timeZone?: string;
+        dailyGoalSec?: number;
+        lifetimeCapSec?: number;
+        leaderboardLimit?: number;
+        tiers?: Array<{
+            key: string;
+            label: string;
+            requiredHours: number;
+            roleId?: string;
+        }>;
     };
     friend?: {
         channelId?: string;

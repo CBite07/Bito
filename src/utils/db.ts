@@ -31,29 +31,9 @@ const pool = new Pool({
     statement_timeout: DB_STATEMENT_TIMEOUT_MS,
 });
 
-type Queryable = Pick<Pool, "query"> | Pick<PoolClient, "query">;
-
 pool.on("error", (err: Error) => {
     console.error("[DB] Unexpected pool error:", err);
 });
-
-export async function syncAssignmentSequence(db: Queryable = pool) {
-    await db.query(`
-        SELECT setval(
-            pg_get_serial_sequence('"Assignment"', 'id'),
-            COALESCE((SELECT MAX(id) FROM "Assignment"), 1),
-            EXISTS (SELECT 1 FROM "Assignment")
-        );
-    `);
-}
-
-export async function hasAssignmentSchema(db: Queryable = pool): Promise<boolean> {
-    const result = await db.query<{ exists: boolean }>(`
-        SELECT to_regclass('"Assignment"') IS NOT NULL AS exists;
-    `);
-
-    return !!result.rows[0]?.exists;
-}
 
 export async function withTransaction<T>(runner: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
@@ -126,6 +106,59 @@ export async function initDB() {
                 UNIQUE("guildId", "userId")
             );
         `);
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS "AttendanceUser" (
+                id SERIAL PRIMARY KEY,
+                "guildId" TEXT NOT NULL,
+                "userId" TEXT NOT NULL,
+                username TEXT NOT NULL,
+                "totalSeconds" INT NOT NULL DEFAULT 0,
+                "completedDays" INT NOT NULL DEFAULT 0,
+                "tierKey" TEXT,
+                "cappedAt" TIMESTAMP,
+                "createdAt" TIMESTAMP DEFAULT NOW(),
+                "updatedAt" TIMESTAMP DEFAULT NOW(),
+                UNIQUE("guildId", "userId")
+            );
+        `);
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS "AttendanceDaily" (
+                id SERIAL PRIMARY KEY,
+                "guildId" TEXT NOT NULL,
+                "userId" TEXT NOT NULL,
+                "localDate" DATE NOT NULL,
+                "creditedSeconds" INT NOT NULL DEFAULT 0,
+                "completedAt" TIMESTAMP,
+                "createdAt" TIMESTAMP DEFAULT NOW(),
+                "updatedAt" TIMESTAMP DEFAULT NOW(),
+                UNIQUE("guildId", "userId", "localDate")
+            );
+        `);
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS "AttendanceActiveSession" (
+                id SERIAL PRIMARY KEY,
+                "guildId" TEXT NOT NULL,
+                "userId" TEXT NOT NULL,
+                "channelId" TEXT NOT NULL,
+                "startedAt" TIMESTAMP NOT NULL,
+                "lastAccruedAt" TIMESTAMP NOT NULL,
+                "createdAt" TIMESTAMP DEFAULT NOW(),
+                "updatedAt" TIMESTAMP DEFAULT NOW(),
+                UNIQUE("guildId", "userId")
+            );
+        `);
+        await client.query(`
+            CREATE INDEX IF NOT EXISTS "idx_attendance_user_guild_total"
+            ON "AttendanceUser" ("guildId", "totalSeconds", "completedDays");
+        `);
+        await client.query(`
+            CREATE INDEX IF NOT EXISTS "idx_attendance_daily_guild_date"
+            ON "AttendanceDaily" ("guildId", "localDate");
+        `);
+        await client.query(`
+            CREATE INDEX IF NOT EXISTS "idx_attendance_active_last_accrued"
+            ON "AttendanceActiveSession" ("lastAccruedAt");
+        `);
 
         // Migration: Remove hyphens from existing phone numbers in old table
         await client.query(`
@@ -148,48 +181,6 @@ export async function initDB() {
             SELECT "guildId", "userId", username, number FROM "PhoneNumber"
             ON CONFLICT ("guildId", "userId") DO UPDATE 
             SET phone = EXCLUDED.phone;
-        `);
-
-        // Assignment 계열 스키마는 Drizzle schema/migration을 단일 소스로 관리합니다.
-        const assignmentSchemaReady = await hasAssignmentSchema(client);
-        if (assignmentSchemaReady) {
-            // Notion read-only 동기화에 필요한 컬럼을 런타임 보정합니다.
-            await client.query(`
-                ALTER TABLE "Assignment"
-                ADD COLUMN IF NOT EXISTS "notionPageId" TEXT;
-            `);
-            await client.query(`
-                ALTER TABLE "Assignment"
-                ADD COLUMN IF NOT EXISTS "notionLastEditedAt" TIMESTAMP;
-            `);
-            await client.query(`
-                ALTER TABLE "Assignment"
-                ADD COLUMN IF NOT EXISTS "lastPublishedConfirmedAt" TIMESTAMP;
-            `);
-            await client.query(`
-                CREATE UNIQUE INDEX IF NOT EXISTS "Assignment_guildId_notionPageId_key"
-                ON "Assignment" ("guildId", "notionPageId")
-                WHERE "notionPageId" IS NOT NULL;
-            `);
-            await client.query(`
-                CREATE INDEX IF NOT EXISTS "idx_assignment_guild_published_deadline"
-                ON "Assignment" ("guildId", "lastPublishedConfirmedAt", "deadline");
-            `);
-            await syncAssignmentSequence(client);
-        } else {
-            console.warn("[DB] Assignment 스키마가 없습니다. `pnpm db:push` 또는 `pnpm db:migrate`를 먼저 실행해주세요.");
-        }
-
-        await client.query(`
-            CREATE TABLE IF NOT EXISTS notion_sync_state (
-                id              SERIAL PRIMARY KEY,
-                guild_id        TEXT NOT NULL,
-                database_id     TEXT NOT NULL,
-                data_source_id  TEXT NOT NULL,
-                last_synced_at  TIMESTAMPTZ,
-                updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                UNIQUE (guild_id, data_source_id)
-            );
         `);
 
         console.log("[DB] Tables initialized successfully.");

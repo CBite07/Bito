@@ -11,9 +11,6 @@ importers:
       '@discordjs/rest':
         specifier: ^2.6.0
         version: 2.6.0
-      '@notionhq/client':
-        specifier: ^5.20.0
-        version: 5.20.0
       axios:
         specifier: ^1.13.6
         version: 1.13.6
@@ -38,9 +35,6 @@ importers:
       yaml:
         specifier: ^2.8.2
         version: 2.8.2
-      zod:
-        specifier: ^4.3.6
-        version: 4.3.6
     devDependencies:
       '@types/node':
         specifier: ^25.3.3
@@ -549,10 +543,6 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@notionhq/client@5.20.0':
-    resolution: {integrity: sha512-MS0DFSfHPLZ0wi+e9mOP16gCCYbWAkaiMuu/rVK9KxDlKac4oAgHReOfTglcd77g/nlg78snp+KB7fNWP75bEw==}
-    engines: {node: '>=18'}
-
   '@sapphire/async-queue@1.5.5':
     resolution: {integrity: sha512-cvGzxbba6sav2zZkH8GPf2oGk9yYoD5qrNWdu9fRehifgnFZJMV+nuy2nON2roRO4yQQ+v7MK/Pktl/HgfsUXg==}
     engines: {node: '>=v14.0.0', npm: '>=7.0.0'}
@@ -1050,9 +1040,6 @@ packages:
     engines: {node: '>= 14.6'}
     hasBin: true
 
-  zod@4.3.6:
-    resolution: {integrity: sha512-rftlrkhHZOcjDwkGlnUtZZkvaPHCsDATp4pGpuOOMDaTdDDXF91wuVDJoWoPsKX/3YPQ5fHuF3STjcYyKr+Qhg==}
-
 snapshots:
 
   '@discordjs/builders@1.13.1':
@@ -1337,8 +1324,6 @@ snapshots:
 
   '@esbuild/win32-x64@0.27.3':
     optional: true
-
-  '@notionhq/client@5.20.0': {}
 
   '@sapphire/async-queue@1.5.5': {}
 
@@ -1784,5 +1769,3 @@ snapshots:
   xtend@4.0.2: {}
 
   yaml@2.8.2: {}
-
-  zod@4.3.6: {}

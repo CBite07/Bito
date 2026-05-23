@@ -1,6 +1,7 @@
 /.env
 /dist
 /node_modules
+/.pnpm-store
 /prisma
 .DS_Store
 .idea/

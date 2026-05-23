@@ -1,7 +1,6 @@
 import dotenv from "dotenv";
 import process from "process";
 import { Client as PgClient } from "pg";
-import { loadConfig } from "./utils/config";
 
 dotenv.config({ quiet: true });
 
@@ -407,68 +406,6 @@ async function validateDiscordConnectivity(results: CheckResult[], token: string
     }
 }
 
-function validateNotionEnv(results: CheckResult[]): void {
-    let notionEnabled = false;
-    try {
-        notionEnabled = loadConfig().assignment?.notion?.enabled === true;
-    } catch {
-        // config.yaml 읽기 실패 시 Notion 검증 스킵
-        pushResult(results, {
-            status: "WARN",
-            title: "Notion 설정 확인",
-            message: "config.yaml을 읽을 수 없어 Notion env 검증을 건너뜁니다.",
-        });
-        return;
-    }
-
-    if (!notionEnabled) {
-        pushResult(results, {
-            status: "PASS",
-            title: "Notion 동기화",
-            message: "assignment.notion.enabled=false — Notion env 검증 생략",
-        });
-        return;
-    }
-
-    // NOTION_API_KEY 우선, NOTION_TOKEN은 구버전 호환 alias
-    const tokenResult = resolveEnv("NOTION_API_KEY", ["NOTION_TOKEN"]);
-    if (!tokenResult.value) {
-        pushResult(results, {
-            status: "FAIL",
-            title: ".env 필수값 - Notion API 키",
-            message: "NOTION_API_KEY 환경 변수가 비어 있거나 누락되었습니다.",
-        });
-    } else {
-        pushResult(results, {
-            status: "PASS",
-            title: ".env 필수값 - Notion API 키",
-            message: `${tokenResult.sourceKey} 확인 완료`,
-        });
-        if (tokenResult.usedAlias) {
-            pushResult(results, {
-                status: "WARN",
-                title: ".env 네이밍 - Notion API 키",
-                message: "현재 NOTION_TOKEN을 사용 중입니다. 장기적으로 NOTION_API_KEY로 통일을 권장합니다.",
-            });
-        }
-    }
-
-    const dbIdResult = resolveEnv("NOTION_DATABASE_ID");
-    if (!dbIdResult.value) {
-        pushResult(results, {
-            status: "FAIL",
-            title: ".env 필수값 - Notion Database ID",
-            message: "NOTION_DATABASE_ID 환경 변수가 비어 있거나 누락되었습니다.",
-        });
-    } else {
-        pushResult(results, {
-            status: "PASS",
-            title: ".env 필수값 - Notion Database ID",
-            message: "NOTION_DATABASE_ID 확인 완료",
-        });
-    }
-}
-
 async function validateDatabaseConnectivity(results: CheckResult[], databaseUrl: string | null): Promise<void> {
     if (!databaseUrl) return;
 
@@ -536,7 +473,6 @@ export async function runDoctor(): Promise<DoctorSummary> {
     const tokenFormatIsValid = validateTokenFormat(results, env.token);
     await validateDiscordConnectivity(results, tokenFormatIsValid ? env.token : null);
     await validateDatabaseConnectivity(results, env.databaseUrl);
-    validateNotionEnv(results);
 
     const failCount = results.filter((result) => result.status === "FAIL").length;
     const warnCount = results.filter((result) => result.status === "WARN").length;

@@ -42,21 +42,42 @@ birthday:
   channelId: "1475785112032514093" #생일을 보낼 채널 ID
   cronSchedule: "0 0 * * *" # 매일 자정 (오전 12시)
 
+# 출석 설정
+attendance:
+  enabled: true
+  timeZone: "Asia/Seoul"
+  dailyGoalSec: 3600
+  lifetimeCapSec: 3600000
+  leaderboardLimit: 10
+  tiers:
+    - key: "iron"
+      label: "아이언"
+      requiredHours: 5
+      roleId: ""
+    - key: "bronze"
+      label: "브론즈"
+      requiredHours: 10
+      roleId: ""
+    - key: "silver"
+      label: "실버"
+      requiredHours: 30
+      roleId: ""
+    - key: "gold"
+      label: "골드"
+      requiredHours: 50
+      roleId: ""
+    - key: "platinum"
+      label: "플래티넘"
+      requiredHours: 100
+      roleId: ""
+    - key: "emerald"
+      label: "에메랄드"
+      requiredHours: 500
+      roleId: ""
+    - key: "diamond"
+      label: "다이아몬드"
+      requiredHours: 1000
+      roleId: ""
+
 # 학교 홈페이지
 schoolHomepage: "https://www.daelim.ac.kr/intro.do"
-
-# 과제 알리미 설정
-assignment:
-  managerId: "657943563941969953"
-  channelId: "1481439809007259658"
-  alertChannelId: "1481554746404896875"
-  notion:
-    enabled: true
-    pollIntervalSec: 60
-  subjectOptions:
-    - "컴퓨터 그래픽"
-    - "영상 촬영 기초"
-    - "기초 시각 실습"
-    - "영상 편집 기초"
-    - "커뮤니케이션 스킬"
-    - "창의적 사고와 디자인 컨셉"

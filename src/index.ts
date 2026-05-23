@@ -8,13 +8,11 @@ import {
 } from "discord.js";
 import dotenv from "dotenv";
 import { handleGuildCreate } from "./events/guildCreate";
-import { hasAssignmentSchema, initDB, disconnectDB } from "./utils/db";
+import { initDB, disconnectDB } from "./utils/db";
 import { startCafeteriaScheduler, syncTodayCafeteriaMessage } from "./features/cafeteriaScheduler";
 import { startBirthdayScheduler } from "./features/birthdayScheduler";
-import { startAssignmentScheduler } from "./features/assignmentScheduler";
-import { startAssignmentNotionSyncScheduler } from "./features/assignmentNotionSync";
+import { startAttendanceTracker } from "./features/attendance";
 import { updateFriendListMessage } from "./commands/friend";
-import { syncAllAssignmentMessages } from "./commands/assignment";
 import { Command } from "./commands/type";
 import { loadConfig } from "./utils/config";
 import { handleInteractionPipeline } from "./pipeline/interactionPipeline";
@@ -170,6 +168,7 @@ class BitoClient extends Client {
             intents: [
                 GatewayIntentBits.Guilds,
                 GatewayIntentBits.GuildMessages,
+                GatewayIntentBits.GuildVoiceStates,
             ],
             partials: [Partials.Message, Partials.Channel, Partials.Reaction],
             makeCache: Options.cacheWithLimits({
@@ -180,7 +179,7 @@ class BitoClient extends Client {
                 GuildInviteManager: 0,
                 GuildBanManager: 0,
                 GuildStickerManager: 0,
-                VoiceStateManager: 0,
+                VoiceStateManager: 1000,
                 ReactionManager: 0,
                 ReactionUserManager: 0,
             }),
@@ -199,19 +198,11 @@ function logStartupError(step: string, error: unknown) {
     console.error(`[Startup] [${step}] 실패:`, error);
 }
 
-async function runStartupSyncs(client: BitoClient, assignmentEnabled: boolean) {
-    const fallbackGuildIds = homeGuildId ? [homeGuildId] : [];
+async function runStartupSyncs(client: BitoClient) {
     const startupJobs = [
         {
             name: "cafeteria",
             run: () => syncTodayCafeteriaMessage(client),
-        },
-        {
-            name: "assignment",
-            run: () =>
-                assignmentEnabled
-                    ? syncAllAssignmentMessages(client, fallbackGuildIds)
-                    : Promise.resolve(),
         },
         {
             name: "friend",
@@ -241,8 +232,8 @@ async function runStartupSyncs(client: BitoClient, assignmentEnabled: boolean) {
 
 client.once("clientReady", async () => {
     console.log(`[READY] Logged in as ${client.user?.tag}!`);
-    let assignmentSchemaReady = false;
     let commandBodies: ReturnType<Command["data"]["toJSON"]>[] = [];
+    let databaseReady = false;
 
     try {
         const catalog = loadCommandCatalog();
@@ -259,7 +250,7 @@ client.once("clientReady", async () => {
     try {
         console.log("[SYSTEM] Initializing database...");
         await initDB();
-        assignmentSchemaReady = await hasAssignmentSchema();
+        databaseReady = true;
     } catch (err) {
         console.error("[DB] Failed to initialize database — bot will continue without DB:", err);
     }
@@ -286,14 +277,13 @@ client.once("clientReady", async () => {
     // 스케줄러 시작
     startCafeteriaScheduler(client);
     startBirthdayScheduler(client);
-    if (assignmentSchemaReady) {
-        startAssignmentScheduler(client);
-        startAssignmentNotionSyncScheduler(client);
+    if (databaseReady) {
+        startAttendanceTracker(client);
     } else {
-        console.warn("[Assignment] 스키마가 준비되지 않아 과제 스케줄러를 건너뜁니다.");
+        console.warn("[Attendance] DB 초기화 실패로 출석 추적을 시작하지 않습니다.");
     }
 
-    await runStartupSyncs(client, assignmentSchemaReady);
+    await runStartupSyncs(client);
 
     // 런타임 명령어 등록 (선택적)
     const shouldRegisterCommandsOnBoot =
