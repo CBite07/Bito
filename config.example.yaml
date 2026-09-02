@@ -1,0 +1,32 @@
+inviteLink: "https://discord.gg/your-invite"
+schoolHomepage: "https://www.daelim.ac.kr/intro.do"
+roleButtons: []
+embeds:
+  roleAssignment:
+    title: "본인이 하는 게임을 선택해주세요!"
+    description: "버튼을 눌러 역할을 받거나 해제할 수 있습니다."
+    color: "#0099ff"
+cafeteria:
+  enabled: true
+  channelId: "00000000000000000"
+  pageUrl: "https://www.daelim.ac.kr/cms/FrCon/index.do?MENU_ID=5190"
+  apiUrl: "https://www.daelim.ac.kr/ajaxf/FrBistroSvc/BistroCarteInfo.do"
+  menuId: "5190"
+  bistroSeq: "1"
+  cronSchedule: "0 8 * * 1-5"
+  mention: "here"
+birthday:
+  enabled: true
+  channelId: "00000000000000000"
+  cronSchedule: "0 8 * * *"
+  mention: "user"
+friend:
+  channelId: "00000000000000000"
+attendance:
+  enabled: true
+  timeZone: "Asia/Seoul"
+  dailyGoalSec: 3600
+  lifetimeCapSec: 3600000
+  leaderboardLimit: 10
+  tiers: []
+admin: {}

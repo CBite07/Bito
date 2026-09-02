@@ -1,0 +1,22 @@
+module.exports = {
+    apps: [{
+        name: "bito",
+        script: "dist/index.js",
+        interpreter: "node",
+        cwd: __dirname,
+        instances: 1,
+        exec_mode: "fork",
+        autorestart: true,
+        exp_backoff_restart_delay: 1000,
+        max_memory_restart: process.env.MAX_MEMORY_RESTART || "300M",
+        stop_exit_codes: [78],
+        kill_timeout: 20000,
+        listen_timeout: 15000,
+        watch: false,
+        time: true,
+        merge_logs: true,
+        error_file: "logs/bito-error.log",
+        out_file: "logs/bito-out.log",
+        env_production: { NODE_ENV: "production", TZ: "UTC" },
+    }],
+};
