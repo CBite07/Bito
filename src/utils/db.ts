@@ -44,6 +44,7 @@ const REQUIRED_TABLES = [
     "AttendanceActiveSession",
     "ManagedMessage",
     "NotificationDelivery",
+    "MaintenanceTask",
 ] as const;
 
 const REQUIRED_COLUMNS: Record<(typeof REQUIRED_TABLES)[number], readonly string[]> = {
@@ -53,6 +54,7 @@ const REQUIRED_COLUMNS: Record<(typeof REQUIRED_TABLES)[number], readonly string
     AttendanceActiveSession: ["guildId", "userId", "channelId", "startedAt", "lastAccruedAt"],
     ManagedMessage: ["guildId", "kind", "channelId", "messageId"],
     NotificationDelivery: ["guildId", "kind", "localDate"],
+    MaintenanceTask: ["key", "completedAt", "details"],
 };
 
 export async function initDB(): Promise<void> {

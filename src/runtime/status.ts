@@ -1,7 +1,6 @@
-export type JobName = "cafeteria" | "birthday";
+export type JobName = "birthday";
 type JobStatus = { lastStartedAt: Date | null; lastSucceededAt: Date | null; lastError: string | null };
 const jobs: Record<JobName, JobStatus> = {
-    cafeteria: { lastStartedAt: null, lastSucceededAt: null, lastError: null },
     birthday: { lastStartedAt: null, lastSucceededAt: null, lastError: null },
 };
 let ready = false;

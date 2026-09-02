@@ -6,7 +6,6 @@ import { clearCommand } from "../commands/clear";
 import { inviteLinkCommand } from "../commands/inviteLink";
 import { lockCommand } from "../commands/lock";
 import { massRoleCommand } from "../commands/massRole";
-import { cafeteriaCommand } from "../commands/menu";
 import { roleAssignCommand } from "../commands/roleAssign";
 import { statusCommand } from "../commands/status";
 
@@ -149,7 +148,6 @@ function toComparableFromRemote(command: RemoteCommandShape): ComparableCommand 
 export function loadCommandCatalog(): CommandCatalog {
     const commands: Command[] = [
         attendanceCommand,
-        cafeteriaCommand,
         clearCommand,
         inviteLinkCommand,
         lockCommand,

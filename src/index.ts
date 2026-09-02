@@ -21,7 +21,7 @@ import { loadCommandCatalog } from "./utils/commandRegistry";
 import { handleInteractionPipeline } from "./pipeline/interactionPipeline";
 import { startAttendanceTracker, stopAttendanceTracker } from "./features/attendance";
 import { startBirthdayScheduler } from "./features/birthdayScheduler";
-import { startCafeteriaScheduler, syncTodayCafeteriaMessage } from "./features/cafeteriaScheduler";
+import { runCafeteriaRetirement } from "./features/cafeteriaRetirement";
 import { runtimeStatus } from "./runtime/status";
 import { registerFatalReporter, reportFatalDatabaseError, reportFatalError } from "./runtime/fatal";
 
@@ -145,11 +145,6 @@ async function validateDiscordResources(): Promise<void> {
     const guild = client.guilds.cache.get(env.HOME_GUILD_ID);
     if (!guild) throw new PermanentConfigError(`HOME_GUILD_ID 서버(${env.HOME_GUILD_ID})에 Bito가 참여하고 있지 않습니다.`);
     await Promise.all([
-        assertTextChannel(
-            config.cafeteria.channelId,
-            "cafeteria.channelId",
-            config.cafeteria.mention === "here" ? [PermissionFlagsBits.MentionEveryone] : [],
-        ),
         assertTextChannel(config.birthday.channelId, "birthday.channelId"),
         assertTextChannel(config.friend.channelId, "friend.channelId"),
         ...(config.admin.alertChannelId ? [assertTextChannel(config.admin.alertChannelId, "admin.alertChannelId")] : []),
@@ -211,6 +206,7 @@ async function bootstrap(): Promise<void> {
     await readyPromise;
     console.log(`[Startup] Discord 로그인 완료: ${client.user?.tag}`);
     await validateDiscordResources();
+    await runCafeteriaRetirement(client);
 
     client.on("interactionCreate", (interaction) => {
         void handleInteractionPipeline(client, interaction).catch((error) => {
@@ -218,15 +214,12 @@ async function bootstrap(): Promise<void> {
         });
     });
 
-    const cafeteriaTask = startCafeteriaScheduler(client);
     const birthdayTask = startBirthdayScheduler(client);
-    if (cafeteriaTask) schedulerTasks.push(cafeteriaTask);
     if (birthdayTask) schedulerTasks.push(birthdayTask);
     await startAttendanceTracker(client);
     startMemoryMonitor();
 
     const startupResults = await Promise.allSettled([
-        syncTodayCafeteriaMessage(client),
         updateFriendListMessage(client, env.HOME_GUILD_ID),
     ]);
     startupResults.forEach((result, index) => {

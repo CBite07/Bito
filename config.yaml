@@ -25,16 +25,9 @@ embeds:
     title: "디스코드 서버 초대"
     description: "친구들을 서버로 초대해보세요!"
     color: "#00ff00"
-# 학식 알리미 설정
-cafeteria:
-  enabled: true
-  channelId: "1480386921363406920"
-  pageUrl: "https://www.daelim.ac.kr/cms/FrCon/index.do?MENU_ID=5190"
-  apiUrl: "https://www.daelim.ac.kr/ajaxf/FrBistroSvc/BistroCarteInfo.do"
-  menuId: "5190"
-  bistroSeq: "1"
-  cronSchedule: "0 8 * * 1-5" # 매주 월~금 오전 8시 (KST)
-  mention: "here"
+# 학식 기능 폐기 후 기존 메시지를 최초 구동 때 한 번 정리하기 위한 임시 설정
+maintenance:
+  retiredCafeteriaChannelId: "1480386921363406920"
 
 # 생일 알리미 설정
 birthday:
@@ -79,9 +72,6 @@ attendance:
       label: "다이아몬드"
       requiredHours: 1000
       roleId: "1507672065505886350"
-
-# 학교 홈페이지
-schoolHomepage: "https://www.daelim.ac.kr/intro.do"
 
 # 친구수첩 설정
 friend:

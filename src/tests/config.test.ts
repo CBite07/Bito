@@ -6,16 +6,7 @@ function validConfig(): Record<string, unknown> {
     return {
         inviteLink: "https://discord.gg/example",
         roleButtons: [],
-        cafeteria: {
-            enabled: true,
-            channelId: "12345678901234567",
-            pageUrl: "https://example.com/menu",
-            apiUrl: "https://example.com/api",
-            menuId: "menu",
-            bistroSeq: "1",
-            cronSchedule: "0 8 * * 1-5",
-            mention: "here",
-        },
+        maintenance: { retiredCafeteriaChannelId: "12345678901234567" },
         birthday: {
             enabled: true,
             channelId: "12345678901234568",
@@ -35,13 +26,23 @@ function validConfig(): Record<string, unknown> {
     };
 }
 
-test("런타임 설정의 URL·cron·KST를 검증한다", () => {
+test("런타임 설정의 URL·cron·KST와 유지보수 채널을 검증한다", () => {
     assert.equal(appConfigSchema.safeParse(validConfig()).success, true);
     const invalid = validConfig();
     invalid.inviteLink = "https://example.com/invite";
-    (invalid.cafeteria as Record<string, unknown>).cronSchedule = "not-a-cron";
+    (invalid.birthday as Record<string, unknown>).cronSchedule = "not-a-cron";
     (invalid.attendance as Record<string, unknown>).timeZone = "UTC";
     assert.equal(appConfigSchema.safeParse(invalid).success, false);
+});
+
+test("폐기된 cafeteria 설정을 거부하고 maintenance는 생략할 수 있다", () => {
+    const valid = validConfig();
+    delete valid.maintenance;
+    assert.equal(appConfigSchema.safeParse(valid).success, true);
+
+    const retired = validConfig();
+    retired.cafeteria = { channelId: "12345678901234567" };
+    assert.equal(appConfigSchema.safeParse(retired).success, false);
 });
 
 test("중복 출석 등급과 토글 역할 충돌을 거부한다", () => {

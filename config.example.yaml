@@ -1,20 +1,13 @@
 inviteLink: "https://discord.gg/your-invite"
-schoolHomepage: "https://www.daelim.ac.kr/intro.do"
 roleButtons: []
 embeds:
   roleAssignment:
     title: "본인이 하는 게임을 선택해주세요!"
     description: "버튼을 눌러 역할을 받거나 해제할 수 있습니다."
     color: "#0099ff"
-cafeteria:
-  enabled: true
-  channelId: "00000000000000000"
-  pageUrl: "https://www.daelim.ac.kr/cms/FrCon/index.do?MENU_ID=5190"
-  apiUrl: "https://www.daelim.ac.kr/ajaxf/FrBistroSvc/BistroCarteInfo.do"
-  menuId: "5190"
-  bistroSeq: "1"
-  cronSchedule: "0 8 * * 1-5"
-  mention: "here"
+maintenance:
+  # 기존 학식 메시지 자동 정리가 끝날 때까지 과거 학식 채널 ID를 유지합니다.
+  retiredCafeteriaChannelId: "00000000000000000"
 birthday:
   enabled: true
   channelId: "00000000000000000"

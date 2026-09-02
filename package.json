@@ -23,7 +23,7 @@
     "db:restore": "sh scripts/db-restore.sh",
     "commands:deploy": "node dist/utils/deployCommands.js",
     "commands:deploy:dev": "tsx src/utils/deployCommands.ts",
-    "build": "tsc",
+    "build": "node scripts/clean-dist.cjs && tsc",
     "start": "node dist/index.js",
     "ops:deploy": "sh scripts/ops-deploy.sh",
     "ops:setup": "sh scripts/ops-setup.sh",
@@ -39,7 +39,6 @@
   "license": "ISC",
   "packageManager": "pnpm@11.23.0",
   "dependencies": {
-    "axios": "^1.19.0",
     "discord.js": "^14.27.0",
     "dotenv": "^17.4.2",
     "node-cron": "^4.6.0",

@@ -38,7 +38,6 @@ export const statusCommand: Command = {
         await interaction.deferReply({ flags: 64 });
         const [dbResult, sessionResult] = await Promise.allSettled([pingDB(), countActiveSessions()]);
         const memory = process.memoryUsage();
-        const cafeteria = runtimeStatus.getJob("cafeteria");
         const birthday = runtimeStatus.getJob("birthday");
         const embed = new EmbedBuilder()
             .setColor(runtimeStatus.ready && dbResult.status === "fulfilled" ? 0x2ecc71 : 0xe67e22)
@@ -48,7 +47,6 @@ export const statusCommand: Command = {
                 { name: "PostgreSQL", value: dbResult.status === "fulfilled" ? `✅ ${dbResult.value}ms` : "❌ 연결 실패", inline: true },
                 { name: "출석", value: sessionResult.status === "fulfilled" ? `활성 세션 ${sessionResult.value}개` : "조회 실패", inline: true },
                 { name: "프로세스", value: `가동 ${Math.floor(process.uptime() / 60)}분\nRSS ${Math.round(memory.rss / 1024 / 1024)}MB`, inline: true },
-                { name: "학식 작업", value: formatJob(cafeteria), inline: true },
                 { name: "생일 작업", value: formatJob(birthday), inline: true },
                 { name: "최근 DB 백업", value: latestBackup(), inline: false },
             )

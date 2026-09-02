@@ -37,7 +37,6 @@ const attendanceTierSchema = z.object({
 export const appConfigSchema = z.object({
     inviteLink: discordInviteUrl,
     bannerUrl: httpUrl.optional(),
-    schoolHomepage: httpUrl.optional(),
     roleButtons: z.array(roleButtonSchema).max(25).default([]),
     embeds: z.object({
         roleAssignment: z.object({
@@ -51,16 +50,9 @@ export const appConfigSchema = z.object({
             color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
         }).strict().optional(),
     }).strict().optional(),
-    cafeteria: z.object({
-        enabled: z.boolean().default(true),
-        channelId: snowflake,
-        pageUrl: httpUrl,
-        apiUrl: httpUrl,
-        menuId: z.string().trim().min(1),
-        bistroSeq: z.string().trim().min(1),
-        cronSchedule: cronExpression,
-        mention: z.enum(["here", "none"]).default("here"),
-    }).strict(),
+    maintenance: z.object({
+        retiredCafeteriaChannelId: optionalSnowflake,
+    }).strict().default({}),
     birthday: z.object({
         enabled: z.boolean().default(true),
         channelId: snowflake,

@@ -1,4 +1,5 @@
-import pool from "../../utils/db";
+import type { PoolClient } from "pg";
+import pool, { withTransaction } from "../../utils/db";
 
 export type ManagedMessageKind = "friend-book" | "role-assignment";
 
@@ -45,4 +46,31 @@ export async function releaseNotification(guildId: string, kind: string, localDa
 export async function countActiveSessions(): Promise<number> {
     const result = await pool.query<{ count: string }>(`SELECT COUNT(*)::text AS count FROM "AttendanceActiveSession"`);
     return Number(result.rows[0]?.count ?? 0);
+}
+
+export async function isMaintenanceTaskComplete(key: string): Promise<boolean> {
+    const result = await pool.query(`SELECT 1 FROM "MaintenanceTask" WHERE key = $1`, [key]);
+    return result.rowCount === 1;
+}
+
+export async function completeCafeteriaRetirement(
+    key: string,
+    details: Record<string, unknown>,
+): Promise<number> {
+    return withTransaction((client) => finalizeCafeteriaRetirement(client, key, details));
+}
+
+export async function finalizeCafeteriaRetirement(
+    client: Pick<PoolClient, "query">,
+    key: string,
+    details: Record<string, unknown>,
+): Promise<number> {
+    const deleted = await client.query(`DELETE FROM "NotificationDelivery" WHERE kind = 'cafeteria'`);
+    await client.query(
+        `INSERT INTO "MaintenanceTask" (key, "completedAt", details)
+         VALUES ($1, NOW(), $2::jsonb)
+         ON CONFLICT (key) DO NOTHING`,
+        [key, JSON.stringify(details)],
+    );
+    return deleted.rowCount ?? 0;
 }
