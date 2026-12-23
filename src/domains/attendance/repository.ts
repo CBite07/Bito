@@ -1,5 +1,5 @@
 import { PoolClient } from "pg";
-import pool, { withTransaction } from "../../utils/db";
+import { getPool, withTransaction } from "../../utils/db";
 
 export type AttendanceUserRow = {
     guildId: string;
@@ -188,7 +188,7 @@ async function ensureDailyRow(
 }
 
 export async function getAttendanceUser(guildId: string, userId: string): Promise<AttendanceUserRow | null> {
-    const result = await pool.query<Record<string, unknown>>(
+    const result = await getPool().query<Record<string, unknown>>(
         `SELECT "guildId", "userId", username, "totalSeconds", "completedDays", "tierKey", "tierRoleId", "cappedAt", "updatedAt"
          FROM "AttendanceUser"
          WHERE "guildId" = $1 AND "userId" = $2`,
@@ -203,7 +203,7 @@ export async function getAttendanceDaily(
     userId: string,
     localDate: string,
 ): Promise<AttendanceDailyRow | null> {
-    const result = await pool.query<Record<string, unknown>>(
+    const result = await getPool().query<Record<string, unknown>>(
         `SELECT "guildId", "userId", "localDate"::text AS "localDate", "creditedSeconds", "completedAt"
          FROM "AttendanceDaily"
          WHERE "guildId" = $1 AND "userId" = $2 AND "localDate" = $3::date`,
@@ -223,7 +223,7 @@ export async function getAttendanceDaily(
 }
 
 export async function getAttendanceRank(guildId: string, userId: string): Promise<number | null> {
-    const result = await pool.query<{ rank: string }>(
+    const result = await getPool().query<{ rank: string }>(
         `SELECT ranked.rank
          FROM (
             SELECT "userId",
@@ -244,7 +244,7 @@ export async function listAttendanceLeaderboard(
     guildId: string,
     limit: number,
 ): Promise<AttendanceLeaderboardRow[]> {
-    const result = await pool.query<Record<string, unknown>>(
+    const result = await getPool().query<Record<string, unknown>>(
         `SELECT "guildId", "userId", username, "totalSeconds", "completedDays", "tierKey", "tierRoleId", "cappedAt", "updatedAt",
                 ROW_NUMBER() OVER (
                     ORDER BY "totalSeconds" DESC, "completedDays" DESC, "updatedAt" ASC, "userId" ASC
@@ -263,7 +263,7 @@ export async function listAttendanceLeaderboard(
 }
 
 export async function listAttendanceUsers(): Promise<AttendanceUserRow[]> {
-    const result = await pool.query<Record<string, unknown>>(
+    const result = await getPool().query<Record<string, unknown>>(
         `SELECT "guildId", "userId", username, "totalSeconds", "completedDays", "tierKey", "tierRoleId", "cappedAt", "updatedAt"
          FROM "AttendanceUser" ORDER BY "guildId", "userId"`,
     );
@@ -277,7 +277,7 @@ export async function startAttendanceSession(input: {
     channelId: string;
     startedAt: Date;
 }): Promise<void> {
-    await pool.query(
+    await getPool().query(
         `INSERT INTO "AttendanceUser"
             ("guildId", "userId", username, "totalSeconds", "completedDays", "updatedAt")
          VALUES ($1, $2, $3, 0, 0, NOW())
@@ -286,7 +286,7 @@ export async function startAttendanceSession(input: {
         [input.guildId, input.userId, input.username],
     );
 
-    await pool.query(
+    await getPool().query(
         `INSERT INTO "AttendanceActiveSession"
             ("guildId", "userId", "channelId", "startedAt", "lastAccruedAt", "updatedAt")
          VALUES ($1, $2, $3, $4, $4, NOW())
@@ -303,7 +303,7 @@ export async function getAttendanceActiveSession(
     guildId: string,
     userId: string,
 ): Promise<AttendanceActiveSessionRow | null> {
-    const result = await pool.query<Record<string, unknown>>(
+    const result = await getPool().query<Record<string, unknown>>(
         `SELECT "guildId", "userId", "channelId", "startedAt", "lastAccruedAt"
          FROM "AttendanceActiveSession"
          WHERE "guildId" = $1 AND "userId" = $2`,
@@ -327,7 +327,7 @@ export async function updateAttendanceSessionChannel(
     userId: string,
     channelId: string,
 ): Promise<void> {
-    await pool.query(
+    await getPool().query(
         `UPDATE "AttendanceActiveSession"
          SET "channelId" = $3, "updatedAt" = NOW()
          WHERE "guildId" = $1 AND "userId" = $2`,
@@ -336,14 +336,14 @@ export async function updateAttendanceSessionChannel(
 }
 
 export async function deleteAttendanceSession(guildId: string, userId: string): Promise<void> {
-    await pool.query(
+    await getPool().query(
         `DELETE FROM "AttendanceActiveSession" WHERE "guildId" = $1 AND "userId" = $2`,
         [guildId, userId],
     );
 }
 
 export async function listAttendanceActiveSessions(): Promise<AttendanceActiveSessionRow[]> {
-    const result = await pool.query<Record<string, unknown>>(
+    const result = await getPool().query<Record<string, unknown>>(
         `SELECT "guildId", "userId", "channelId", "startedAt", "lastAccruedAt"
          FROM "AttendanceActiveSession"
          ORDER BY "lastAccruedAt" ASC`,
@@ -536,7 +536,7 @@ export async function updateAttendanceTier(
     tierKey: string | null,
     tierRoleId: string | null,
 ): Promise<void> {
-    await pool.query(
+    await getPool().query(
         `UPDATE "AttendanceUser"
          SET "tierKey" = $3, "tierRoleId" = $4, "updatedAt" = NOW()
          WHERE "guildId" = $1 AND "userId" = $2`,

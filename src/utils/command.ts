@@ -5,9 +5,12 @@ import {
     MessageFlags,
     RepliableInteraction,
 } from "discord.js";
+import { getLogger } from "../infra/logger";
 import { reportFatalDatabaseError } from "../runtime/fatal";
+import { getBrandConfig } from "./config";
+import type { Command } from "../commands/type";
 
-const DEFAULT_ERROR_MESSAGE = "❌ 명령어 처리 중 오류가 발생했습니다.";
+const logger = getLogger("command");
 
 type GuildScopedInteraction = RepliableInteraction & { guildId: string | null };
 
@@ -52,8 +55,6 @@ export async function requireGuildId(
     return null;
 }
 
-import { Command } from "../commands/type";
-
 export async function executeCommandSafely(
     interaction: ChatInputCommandInteraction,
     command: Command,
@@ -61,32 +62,30 @@ export async function executeCommandSafely(
     const startedAt = Date.now();
     const commandName = command.data.name;
 
-    // 2차 권한 검증 (디스코드 UI 우회 방지)
+    // 2차 권한 검증 (디스코드 UI 우회 방지, fail-closed)
     const defaultPermissions = command.data.toJSON().default_member_permissions;
     if (defaultPermissions && interaction.guildId) {
         const memberPermissions = interaction.memberPermissions;
-        if (memberPermissions) {
-            const required = BigInt(defaultPermissions);
-            if (!memberPermissions.has(required)) {
-                await replyEphemeral(interaction, "❌ 이 명령어를 실행할 권한이 없습니다.");
-                return;
-            }
+        const required = BigInt(defaultPermissions);
+        if (!memberPermissions || !memberPermissions.has(required)) {
+            await replyEphemeral(interaction, "❌ 이 명령어를 실행할 권한이 없습니다.");
+            return;
         }
     }
 
     try {
         await command.execute(interaction);
     } catch (error) {
-        console.error(`[Command] /${commandName} 실행 실패:`, error);
+        logger.error(`/${commandName} 실행 실패`, { commandName, error });
         reportFatalDatabaseError(error, `/${commandName} 처리 중 PostgreSQL 장애`);
-        await replyEphemeral(interaction, DEFAULT_ERROR_MESSAGE).catch(() => {
-            console.error(`[Command] /${commandName} 오류 응답 전송 실패`);
+        await replyEphemeral(interaction, getBrandConfig().messages.defaultError).catch(() => {
+            logger.error(`/${commandName} 오류 응답 전송 실패`, { commandName });
         });
         return;
     }
 
     const elapsed = Date.now() - startedAt;
-    console.log(`[Command] /${commandName} 완료 (${elapsed}ms)`);
+    logger.info(`/${commandName} 완료`, { commandName, elapsedMs: elapsed });
 }
 
 export async function executeAutocompleteSafely(
@@ -97,11 +96,11 @@ export async function executeAutocompleteSafely(
     try {
         await execute(interaction);
     } catch (error) {
-        console.error(`[Autocomplete] /${commandName} 실행 실패:`, error);
+        logger.error(`/${commandName} 자동완성 실행 실패`, { commandName, error });
 
         if (!interaction.responded) {
             await interaction.respond([]).catch(() => {
-                console.error(`[Autocomplete] /${commandName} 빈 응답 전송 실패`);
+                logger.error(`/${commandName} 빈 자동완성 응답 전송 실패`, { commandName });
             });
         }
     }
@@ -111,15 +110,15 @@ export async function executeInteractionSafely(
     interaction: RepliableInteraction,
     label: string,
     execute: InteractionExecutor,
-    errorMessage = "❌ 요청 처리 중 오류가 발생했습니다.",
+    errorMessage = getBrandConfig().messages.interactionError,
 ) {
     try {
         await execute();
     } catch (error) {
-        console.error(`[Interaction] ${label} 실행 실패:`, error);
+        logger.error(`인터랙션 실행 실패`, { label, error });
         reportFatalDatabaseError(error, `${label} 처리 중 PostgreSQL 장애`);
         await replyEphemeral(interaction, errorMessage).catch(() => {
-            console.error(`[Interaction] ${label} 오류 응답 전송 실패`);
+            logger.error("인터랙션 오류 응답 전송 실패", { label });
         });
     }
 }

@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+config.yaml
 node_modules/
 .pnpm-store/
 dist/

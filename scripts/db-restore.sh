@@ -9,7 +9,15 @@ if [ -z "${DATABASE_URL:-}" ] && [ -f "$PROJECT_DIR/.env" ]; then
 fi
 if [ -z "${DATABASE_URL:-}" ]; then echo "DATABASE_URL이 필요합니다." >&2; exit 78; fi
 if ! command -v psql >/dev/null 2>&1; then echo "postgresql-client의 psql이 필요합니다." >&2; exit 78; fi
-DATABASE_NAME=$(psql "$DATABASE_URL" -Atqc 'SELECT current_database()')
+umask 077
+TEMP_PGPASS=$(mktemp)
+cleanup() { rm -f -- "$TEMP_PGPASS"; }
+trap cleanup EXIT INT TERM
+
+eval "$(node "$PROJECT_DIR/scripts/pg-env.cjs" "$TEMP_PGPASS")"
+export PGPASSFILE="$TEMP_PGPASS"
+
+DATABASE_NAME=$(psql -Atqc 'SELECT current_database()')
 echo "[Restore] 대상 DB: $DATABASE_NAME"
 echo "[Restore] 백업 파일: $(basename "$FILE")"
 CONFIRM_VALUE=${CONFIRM_RESTORE:-}
@@ -22,5 +30,5 @@ if [ "$CONFIRM_VALUE" != "$DATABASE_NAME" ]; then
     exit 78
 fi
 sh "$PROJECT_DIR/scripts/db-backup-verify.sh" "$FILE"
-pg_restore --dbname="$DATABASE_URL" --clean --if-exists --no-owner --no-acl --exit-on-error "$FILE"
+pg_restore --dbname="$PGDATABASE" --clean --if-exists --no-owner --no-acl --exit-on-error "$FILE"
 echo "[Restore] 복원 완료. pnpm db:migrate와 pnpm ops:restart를 실행해주세요."

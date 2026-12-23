@@ -1,23 +1,43 @@
 import { Collection, Interaction } from "discord.js";
 import { handleFriendBookPagination, handleFriendBookSelect, handleFriendModalSubmit } from "../commands/friend";
 import { Command } from "../commands/type";
+import { isFeatureActive } from "../config/features";
 import { handleRoleAssignment } from "../features/roleAssignment";
 import { handleMassRoleConfirmation } from "../commands/massRole";
+import { getLogger } from "../infra/logger";
+import { getBrandConfig, getFeatureConfig } from "../utils/config";
 import { loadEnv } from "../utils/env";
 import { replyEphemeral } from "../utils/command";
 import { runtimeStatus } from "../runtime/status";
+import { SlidingWindowRateLimiter } from "../utils/rateLimit";
 import {
     executeAutocompleteSafely,
     executeCommandSafely,
     executeInteractionSafely,
 } from "../utils/command";
 
+const logger = getLogger("interaction");
+
+const defaultRateLimiter = new SlidingWindowRateLimiter({
+    maxRequests: 8,
+    windowMs: 10_000,
+});
+
 type CommandClient = {
     commands: Collection<string, Command>;
 };
 
+export type InteractionPipelineOptions = {
+    homeGuildId?: string;
+    rateLimiter?: SlidingWindowRateLimiter;
+};
+
 function isFriendModal(customId: string) {
-    return customId === "friend_register_modal" || customId.startsWith("friend_search_modal_");
+    return (
+        customId === "friend_register_modal" ||
+        customId === "friend_search_modal" ||
+        customId.startsWith("friend_search_modal_")
+    );
 }
 
 async function handleChatInput(client: CommandClient, interaction: Interaction) {
@@ -25,7 +45,7 @@ async function handleChatInput(client: CommandClient, interaction: Interaction) 
 
     const command = client.commands.get(interaction.commandName);
     if (!command) {
-        console.warn(`[Interaction] 알 수 없는 커맨드: /${interaction.commandName}`);
+        logger.warn("알 수 없는 커맨드 수신", { commandName: interaction.commandName });
         return true;
     }
 
@@ -57,6 +77,10 @@ async function handleButton(interaction: Interaction) {
     }
 
     if (interaction.customId.startsWith("role_assign_")) {
+        if (!isFeatureActive(getFeatureConfig(), "role_panel")) {
+            await replyEphemeral(interaction, "⚠️ 역할 선택 기능이 현재 비활성화되어 있습니다.");
+            return true;
+        }
         await executeInteractionSafely(interaction, interaction.customId, async () => {
             await handleRoleAssignment(interaction);
         });
@@ -93,15 +117,31 @@ async function handleModal(interaction: Interaction) {
     return false;
 }
 
-export async function handleInteractionPipeline(client: CommandClient, interaction: Interaction) {
+export async function handleInteractionPipeline(
+    client: CommandClient,
+    interaction: Interaction,
+    options: InteractionPipelineOptions = {},
+) {
+    const brand = getBrandConfig();
     if (!runtimeStatus.ready) {
-        if (interaction.isRepliable()) await replyEphemeral(interaction, "Bito가 시작 또는 종료 절차를 진행 중입니다. 잠시 후 다시 시도해주세요.");
+        if (interaction.isRepliable()) await replyEphemeral(interaction, brand.messages.startingOrStopping);
         return;
     }
-    const { HOME_GUILD_ID } = loadEnv();
-    if (interaction.guildId !== HOME_GUILD_ID) {
-        if (interaction.isRepliable()) await replyEphemeral(interaction, "Bito는 지정된 학교 서버에서만 사용할 수 있습니다.");
+    const homeGuildId = options.homeGuildId ?? loadEnv().HOME_GUILD_ID;
+    if (interaction.guildId !== homeGuildId) {
+        if (interaction.isRepliable()) await replyEphemeral(interaction, brand.messages.guildOnly);
         return;
+    }
+    if (!interaction.isAutocomplete()) {
+        const limiter = options.rateLimiter ?? defaultRateLimiter;
+        const rateLimit = limiter.consume(`${interaction.guildId}:${interaction.user.id}`);
+        if (!rateLimit.allowed) {
+            if (interaction.isRepliable()) {
+                const seconds = Math.ceil(rateLimit.retryAfterMs / 1000);
+                await replyEphemeral(interaction, brand.messages.rateLimited(seconds));
+            }
+            return;
+        }
     }
     if (await handleChatInput(client, interaction)) return;
     if (await handleAutocomplete(client, interaction)) return;

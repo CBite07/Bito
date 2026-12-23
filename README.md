@@ -6,14 +6,14 @@
 
 1. Node.js 24.x와 pnpm 11.23.0을 설치하고 `node --version`, `pnpm --version`으로 확인합니다. 계획 초안의 pnpm 11.5.3은 현재 실행 패키지가 배포되어 있지 않아 사용하지 않습니다.
 2. `postgresql-client`를 설치합니다. 같은 Ubuntu에 PostgreSQL도 둘 경우 `postgresql` server 패키지와 Bito 전용 DB·사용자를 준비합니다.
-3. 저장소를 clone한 뒤 `cp .env.example .env`와 `cp config.example.yaml config.yaml`로 설정을 만듭니다. `.env`는 600 권한으로 제한합니다.
-4. `.env`의 `TOKEN`, `CLIENT_ID`, `HOME_GUILD_ID`, `DATABASE_URL`을 채우고 `config.yaml`의 초대 링크·채널·역할을 실제 값으로 바꿉니다. 학식 기능 폐기 정리가 아직 끝나지 않았다면 `maintenance.retiredCafeteriaChannelId`에 과거 학식 채널 ID를 입력합니다. 기존 DB의 `timestamp without time zone` 값이 UTC로 저장됐음을 확인한 뒤 `LEGACY_TIMESTAMP_TIME_ZONE=UTC`를 유지합니다. 확인되지 않으면 마이그레이션이 변환을 거부합니다.
-5. Discord Developer Portal에서 `Server Members Intent`를 활성화합니다. `/역할일괄부여`와 생일 대상 확인에 필요합니다.
+3. 저장소를 clone한 뒤 `cp .env.example .env`와 `cp config.example.yaml config.yaml`로 설정을 만듭니다. `.env`와 `config.yaml`은 `.gitignore`에 포함되어 Git에 추적되지 않으며, `.env`는 600 권한으로 제한합니다.
+4. `.env`의 `TOKEN`, `CLIENT_ID`, `HOME_GUILD_ID`, `DATABASE_URL`을 채우고 `config.yaml`의 초대 링크·채널·역할을 실제 값으로 바꿉니다. 기존 DB의 `timestamp without time zone` 값이 UTC로 저장됐음을 확인한 뒤 `LEGACY_TIMESTAMP_TIME_ZONE=UTC`를 유지합니다. 확인되지 않으면 마이그레이션이 변환을 거부합니다.
+5. Discord Developer Portal에서 `Server Members Intent`를 활성화합니다. `/역할일괄부여`의 전체 멤버 조회에 필요합니다.
 6. `pnpm ops:setup`을 실행하고, PM2가 출력한 `sudo ... pm2 startup ...` 명령을 한 번 실행합니다.
 7. `pnpm ops:deploy`로 첫 배포를 완료합니다.
 
 `config.yaml`의 채널과 역할은 모두 `HOME_GUILD_ID` 서버 안에 있어야 하며, 봇 역할은 부여할 역할보다 위에 있어야 합니다.
-구형 `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`도 이번 릴리스에서만 읽지만 경고가 출력되므로 표준 이름으로 옮겨야 합니다.
+브랜드 이름(기본값 `바이토`, `BOT_NAME=대웅이` 등으로 즉시 전환)과 비공식 커뮤니티 봇 안내 푸터, 기능 플래그·Kill Switch(`KILL_SWITCH_*`, `FEATURE_*`)는 `config.yaml` 또는 `.env`로 코드 수정 없이 제어할 수 있습니다.
 
 ## 평소 운영 명령
 
@@ -63,18 +63,17 @@ pnpm ops:restart
 - 생일: KST 08:00, 생일 당사자만 멘션.
 - 친구수첩: 입력한 생일·전화번호·SNS는 서버 구성원에게 공개되며 본인만 수정·삭제할 수 있습니다.
 - 출석: 모든 음성방 체류를 인정하되 하루 1시간, 누적 1000시간 제한을 적용합니다.
+- 비공식 표기: 임베드 푸터에 비공식 학생 커뮤니티 봇 안내 문구가 기본 표시됩니다(`brand.showDisclaimerFooter`).
 
-관리자는 `/상태`에서 DB, Discord, 메모리, 생일 스케줄러, 출석 세션, 최근 로컬 백업을 확인할 수 있습니다.
-
-학식 기능은 폐기되었습니다. 새 버전의 최초 구동 시 과거 학식 채널 전체에서 Bito가 작성한 학식 안내 메시지와 DB의 학식 알림 이력을 자동으로 한 번 정리합니다. 정리가 성공하면 완료 이력을 남기므로 이후 재시작에서는 채널 전체를 다시 탐색하지 않습니다.
+관리자는 `/상태`에서 DB, Discord, 메모리, 생일 스케줄러, 출석 세션, 기능 플래그 상태, 최근 로컬 백업을 확인할 수 있습니다.
 
 ## 릴리스 전 확인
 
 ```text
 pnpm install --frozen-lockfile
 pnpm run ci:check
-pnpm audit
+pnpm audit --prod
 pnpm run ops:doctor
 ```
 
-테스트 길드에서 `/출석`, `/초대링크`, `/청소`, `/잠금`, `/역할일괄부여`, `/역할선택창`, `/상태`와 친구수첩 등록·검색·수정·삭제, 음성방 입퇴장을 확인합니다. `/학식`이 더 이상 등록되지 않는 것도 확인합니다. 실제 운영 DB의 마이그레이션·백업·복원 검증은 반드시 배포 전 dump를 만든 뒤 별도 임시 DB에서 먼저 수행합니다.
+테스트 길드에서 `/출석`, `/초대링크`, `/청소`, `/잠금`, `/역할일괄부여`, `/역할선택창`, `/상태`와 친구수첩 등록·검색·수정·삭제, 음성방 입퇴장을 확인합니다. 실제 운영 DB의 마이그레이션·백업·복원 검증은 반드시 배포 전 dump를 만든 뒤 별도 임시 DB에서 먼저 수행합니다.

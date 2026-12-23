@@ -38,20 +38,6 @@ type RegisterCommandsParams = {
     logger?: (message: string) => void;
 };
 
-type RemoteCommandShape = {
-    name: string;
-    type?: number;
-    description?: string;
-    options?: unknown;
-    default_member_permissions?: string | null;
-    dm_permission?: boolean;
-    nsfw?: boolean;
-    name_localizations?: Record<string, string | null> | null;
-    description_localizations?: Record<string, string | null> | null;
-    contexts?: number[];
-    integration_types?: number[];
-};
-
 export type RegisterCommandsResult = {
     updated: boolean;
     commandCount: number;
@@ -113,23 +99,7 @@ function buildHashFromComparable(commands: ComparableCommand[]): string {
     return createHash("sha256").update(serialized).digest("hex");
 }
 
-function toComparableFromDesired(command: CommandBody): ComparableCommand {
-    return {
-        name: command.name,
-        type: command.type,
-        description: command.description,
-        options: command.options,
-        default_member_permissions: command.default_member_permissions,
-        dm_permission: command.dm_permission,
-        nsfw: command.nsfw,
-        name_localizations: command.name_localizations,
-        description_localizations: command.description_localizations,
-        contexts: command.contexts,
-        integration_types: command.integration_types,
-    };
-}
-
-function toComparableFromRemote(command: RemoteCommandShape): ComparableCommand {
+function toComparable(command: ComparableCommand): ComparableCommand {
     return {
         name: command.name,
         type: command.type,
@@ -181,14 +151,14 @@ export async function registerCommandsIfChanged(params: RegisterCommandsParams):
 
     const remoteResponse = await params.rest.get(route);
     const remoteCommands = Array.isArray(remoteResponse)
-        ? (remoteResponse as RemoteCommandShape[])
+        ? (remoteResponse as ComparableCommand[])
         : [];
 
     const desiredHash = buildHashFromComparable(
-        params.desiredCommands.map((command) => toComparableFromDesired(command)),
+        params.desiredCommands.map((command) => toComparable(command)),
     );
     const remoteHash = buildHashFromComparable(
-        remoteCommands.map((command) => toComparableFromRemote(command)),
+        remoteCommands.map((command) => toComparable(command)),
     );
 
     if (desiredHash === remoteHash) {

@@ -11,7 +11,7 @@ pnpm exec pm2 set pm2-logrotate:retain 7
 pnpm exec pm2 set pm2-logrotate:compress true
 PNPM_BIN=$(command -v pnpm)
 # Ubuntu 서버는 UTC를 사용하므로 18:30 UTC = 다음 날 03:30 KST입니다.
-CRON_LINE="30 18 * * * cd $PROJECT_DIR && $PNPM_BIN run db:backup >> $PROJECT_DIR/logs/backup.log 2>&1"
+CRON_LINE="30 18 * * * cd \"$PROJECT_DIR\" && \"$PNPM_BIN\" run db:backup >> \"$PROJECT_DIR/logs/backup.log\" 2>&1"
 CRON_TEMP=$(mktemp)
 trap 'rm -f "$CRON_TEMP"' EXIT INT TERM
 (crontab -l 2>/dev/null || true) | grep -v '# Bito PostgreSQL backup' > "$CRON_TEMP" || true

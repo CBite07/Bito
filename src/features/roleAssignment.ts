@@ -1,5 +1,9 @@
-import { ButtonInteraction, PermissionFlagsBits } from "discord.js";
+import { ButtonInteraction } from "discord.js";
+import { getLogger } from "../infra/logger";
 import { loadConfig } from "../utils/config";
+import { isSafeAssignableRole } from "../utils/roleSafety";
+
+const logger = getLogger("role-assignment");
 
 export async function handleRoleAssignment(interaction: ButtonInteraction) {
     if (!interaction.customId.startsWith("role_assign_")) return;
@@ -18,8 +22,8 @@ export async function handleRoleAssignment(interaction: ButtonInteraction) {
     const roleName = roleConfig?.label || "역할";
     const role = interaction.guild.roles.cache.get(roleId);
     const botMember = interaction.guild.members.me ?? await interaction.guild.members.fetchMe();
-    if (!role || role.managed || role.permissions.has(PermissionFlagsBits.Administrator) || botMember.roles.highest.position <= role.position) {
-        await interaction.reply({ content: "해당 역할을 서버에서 찾을 수 없습니다. 설정이나 서버 역할을 확인해주세요.", flags: 64 });
+    if (!role || !isSafeAssignableRole(role, { guildId: interaction.guild.id, botHighestPosition: botMember.roles.highest.position })) {
+        await interaction.reply({ content: "해당 역할을 안전하게 변경할 수 없습니다. 설정이나 서버 역할을 확인해주세요.", flags: 64 });
         return;
     }
     const member = await interaction.guild.members.fetch(interaction.user.id);
@@ -33,7 +37,7 @@ export async function handleRoleAssignment(interaction: ButtonInteraction) {
             await interaction.reply({ content: `✅ **${roleName}** 역할이 부여되었습니다.`, flags: 64 });
         }
     } catch (error) {
-        console.error(error);
+        logger.error("역할 토글 실패", { roleId, userId: interaction.user.id, error });
         await interaction.reply({ content: "역할을 변경하는 도중 오류가 발생했습니다. 봇 권한을 확인해주세요.", flags: 64 });
     }
 }

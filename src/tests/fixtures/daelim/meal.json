@@ -1,0 +1,17 @@
+{
+  "2026-12-23": {
+    "localDate": "2026-12-23",
+    "operating": true,
+    "sourceLabel": "fixture-cafeteria",
+    "corners": [
+      {
+        "name": "한식 코너",
+        "items": ["김치찌개", "계란말이", "백미밥", "배추김치"]
+      },
+      {
+        "name": "양식 코너",
+        "items": ["등심돈까스", "크림스프", "양배추샐러드"]
+      }
+    ]
+  }
+}

@@ -3,6 +3,8 @@ import path from "node:path";
 import cron from "node-cron";
 import yaml from "yaml";
 import { z } from "zod";
+import { brandConfigInputSchema, resolveBrandConfig, type BrandConfig } from "../config/brand";
+import { featuresConfigInputSchema, resolveFeatureConfig, type FeatureConfig } from "../config/features";
 import { PermanentConfigError } from "./errors";
 
 const snowflake = z.string().regex(/^\d{17,20}$/, "17~20자리 Discord Snowflake여야 합니다.");
@@ -37,6 +39,8 @@ const attendanceTierSchema = z.object({
 export const appConfigSchema = z.object({
     inviteLink: discordInviteUrl,
     bannerUrl: httpUrl.optional(),
+    brand: brandConfigInputSchema.optional(),
+    features: featuresConfigInputSchema.optional(),
     roleButtons: z.array(roleButtonSchema).max(25).default([]),
     embeds: z.object({
         roleAssignment: z.object({
@@ -50,9 +54,6 @@ export const appConfigSchema = z.object({
             color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
         }).strict().optional(),
     }).strict().optional(),
-    maintenance: z.object({
-        retiredCafeteriaChannelId: optionalSnowflake,
-    }).strict().default({}),
     birthday: z.object({
         enabled: z.boolean().default(true),
         channelId: snowflake,
@@ -118,4 +119,24 @@ export function loadConfig(): AppConfig {
     }
     cachedConfig = parsed.data;
     return cachedConfig;
+}
+
+export function getBrandConfig(): BrandConfig {
+    let configBrand: AppConfig["brand"];
+    try {
+        configBrand = loadConfig().brand;
+    } catch {
+        configBrand = undefined;
+    }
+    return resolveBrandConfig({ configBrand, env: process.env });
+}
+
+export function getFeatureConfig(): FeatureConfig {
+    let configFeatures: AppConfig["features"];
+    try {
+        configFeatures = loadConfig().features;
+    } catch {
+        configFeatures = undefined;
+    }
+    return resolveFeatureConfig({ configFeatures, env: process.env });
 }

@@ -14,7 +14,11 @@ import {
     updateAttendanceTier,
 } from "../domains/attendance/repository";
 import { loadEnv } from "../utils/env";
+import { getLogger } from "../infra/logger";
+import type { AppScheduler } from "../infra/scheduler";
 import { reportFatalDatabaseError } from "../runtime/fatal";
+
+const logger = getLogger("attendance");
 
 export type AttendanceTier = {
     key: string;
@@ -148,7 +152,7 @@ async function syncAttendanceTierRole(
     try {
         member = await guild.members.fetch(userId);
     } catch (error) {
-        console.warn(`[Attendance] 등급 역할 동기화 대상 멤버를 찾을 수 없습니다. guild=${guildId} user=${userId}`, error);
+        logger.warn("등급 역할 동기화 대상 멤버를 찾을 수 없음", { guildId, userId, error });
         return false;
     }
 
@@ -165,11 +169,11 @@ async function syncAttendanceTierRole(
         }
 
         if (tier && !nextRoleId) {
-            console.log(`[Attendance] ${tier.label} 등급 roleId가 비어 있어 역할 부여를 건너뜁니다. user=${userId}`);
+            logger.info("등급 roleId가 비어 있어 역할 부여 건너뜀", { tierLabel: tier.label, userId });
         }
         return true;
     } catch (error) {
-        console.error(`[Attendance] 등급 역할 동기화 실패 guild=${guildId} user=${userId}:`, error);
+        logger.error("등급 역할 동기화 실패", { guildId, userId, error });
         return false;
     }
 }
@@ -323,7 +327,7 @@ async function tickActiveAttendanceSessions(client: Client): Promise<void> {
             }
         }
     } catch (error) {
-        console.error("[Attendance] 출석 정산 tick 실패:", error);
+        logger.error("출석 정산 tick 실패", { error });
         reportFatalDatabaseError(error, "출석 정산 중 PostgreSQL 장애");
     } finally {
         tickRunning = false;
@@ -351,7 +355,8 @@ async function reconcileAttendanceRoles(client: Client): Promise<void> {
     const settings = readAttendanceSettings();
     const homeGuildId = loadEnv().HOME_GUILD_ID;
     const users = (await listAttendanceUsers()).filter((user) => user.guildId === homeGuildId);
-    for (const user of users) {
+    for (let index = 0; index < users.length; index += 1) {
+        const user = users[index];
         const tier = getAttendanceTier(user.totalSeconds, settings);
         const nextKey = tier?.key ?? null;
         const nextRoleId = tier?.roleId ?? null;
@@ -359,13 +364,19 @@ async function reconcileAttendanceRoles(client: Client): Promise<void> {
         if (synced && (nextKey !== user.tierKey || nextRoleId !== user.tierRoleId)) {
             await updateAttendanceTier(user.guildId, user.userId, nextKey, nextRoleId);
         }
+        if (index + 1 < users.length) {
+            await new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 150);
+                timer.unref?.();
+            });
+        }
     }
 }
 
-export async function startAttendanceTracker(client: Client): Promise<void> {
+export async function startAttendanceTracker(client: Client, scheduler?: AppScheduler): Promise<void> {
     const settings = readAttendanceSettings();
     if (!settings.enabled) {
-        console.log("[Attendance] attendance.enabled=false 이므로 출석 추적을 시작하지 않습니다.");
+        logger.info("attendance.enabled=false 이므로 출석 추적을 시작하지 않습니다.");
         return;
     }
 
@@ -374,16 +385,11 @@ export async function startAttendanceTracker(client: Client): Promise<void> {
 
     voiceStateListener = (oldState, newState) => {
         handleAttendanceVoiceStateUpdate(client, oldState, newState).catch((error) => {
-            console.error("[Attendance] voiceStateUpdate 처리 실패:", error);
+            logger.error("voiceStateUpdate 처리 실패", { error });
             reportFatalDatabaseError(error, "음성 출석 처리 중 PostgreSQL 장애");
         });
     };
     client.on("voiceStateUpdate", voiceStateListener);
-
-    tickTimer = setInterval(() => {
-        void tickActiveAttendanceSessions(client);
-    }, 60 * 1000);
-    tickTimer.unref?.();
 
     try {
         await recoverAttendanceSessions(client);
@@ -391,20 +397,43 @@ export async function startAttendanceTracker(client: Client): Promise<void> {
     } catch (error) {
         client.off("voiceStateUpdate", voiceStateListener);
         voiceStateListener = null;
-        if (tickTimer) clearInterval(tickTimer);
-        tickTimer = null;
         trackerStarted = false;
         throw error;
     }
-    tierReconcileTimer = setInterval(() => {
-        void reconcileAttendanceRoles(client).catch((error) => {
-            console.error("[Attendance] 등급 역할 주기 조정 실패:", error);
-            reportFatalDatabaseError(error, "출석 등급 조정 중 PostgreSQL 장애");
-        });
-    }, 6 * 60 * 60 * 1000);
-    tierReconcileTimer.unref();
 
-    console.log("[SYSTEM] Attendance tracker started.");
+    if (scheduler) {
+        scheduler.registerInterval({
+            name: "attendance-tick",
+            intervalMs: 60 * 1000,
+            run: () => tickActiveAttendanceSessions(client),
+            onError: (error) => {
+                reportFatalDatabaseError(error, "출석 정산 중 PostgreSQL 장애");
+            },
+        });
+        scheduler.registerInterval({
+            name: "attendance-role-reconcile",
+            intervalMs: 6 * 60 * 60 * 1000,
+            run: () => reconcileAttendanceRoles(client),
+            onError: (error) => {
+                reportFatalDatabaseError(error, "출석 등급 조정 중 PostgreSQL 장애");
+            },
+        });
+    } else {
+        tickTimer = setInterval(() => {
+            void tickActiveAttendanceSessions(client);
+        }, 60 * 1000);
+        tickTimer.unref?.();
+
+        tierReconcileTimer = setInterval(() => {
+            void reconcileAttendanceRoles(client).catch((error) => {
+                logger.error("등급 역할 주기 조정 실패", { error });
+                reportFatalDatabaseError(error, "출석 등급 조정 중 PostgreSQL 장애");
+            });
+        }, 6 * 60 * 60 * 1000);
+        tierReconcileTimer.unref();
+    }
+
+    logger.info("출석 추적 시작 완료");
 }
 
 export async function stopAttendanceTracker(client: Client): Promise<void> {
@@ -431,8 +460,8 @@ export async function stopAttendanceTracker(client: Client): Promise<void> {
         const voiceState = guild?.voiceStates.cache.get(session.userId);
         const username = voiceState?.member?.displayName || voiceState?.member?.user.username || session.userId;
         await settleStoredSession(client, session, username, now, true).catch((error) => {
-            console.error(`[Attendance] 종료 정산 실패 guild=${session.guildId} user=${session.userId}:`, error);
+            logger.error("종료 정산 실패", { guildId: session.guildId, userId: session.userId, error });
         });
     }
-    console.log("[Attendance] tracker stopped.");
+    logger.info("출석 추적 종료 완료");
 }

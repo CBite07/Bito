@@ -7,7 +7,8 @@ import {
     type ChatInputCommandInteraction,
     type ColorResolvable,
 } from "discord.js";
-import { loadConfig } from "../utils/config";
+import { formatBrandFooter } from "../config/brand";
+import { getBrandConfig, loadConfig } from "../utils/config";
 import type { Command } from "./type";
 
 export const inviteLinkCommand: Command = {
@@ -17,12 +18,15 @@ export const inviteLinkCommand: Command = {
 
     async execute(interaction: ChatInputCommandInteraction): Promise<void> {
         const config = loadConfig();
+        const brand = getBrandConfig();
         const inviteConfig = config.embeds?.invite;
         const embed = new EmbedBuilder()
             .setTitle(`🔗 ${inviteConfig?.title ?? "서버 초대 링크"}`)
             .setDescription(`${inviteConfig?.description ?? "친구들을 서버로 초대해보세요!"}\n\n\`\`\`\n${config.inviteLink}\n\`\`\``)
-            .setColor((inviteConfig?.color ?? "#00ff00") as ColorResolvable)
+            .setColor((inviteConfig?.color ?? brand.colors.success) as ColorResolvable)
             .setTimestamp();
+        const footer = formatBrandFooter(brand);
+        if (footer) embed.setFooter({ text: footer });
         if (config.bannerUrl) embed.setImage(config.bannerUrl);
 
         const row = new ActionRowBuilder<ButtonBuilder>().addComponents(

@@ -1,13 +1,40 @@
 inviteLink: "https://discord.gg/your-invite"
+brand:
+  name: "바이토"
+  communityName: "대림대학교 학생 커뮤니티"
+  isUnofficial: true
+  unofficialDisclaimer: "비공식 학생 커뮤니티 봇 · 대림대학교 공식 계정이 아닙니다."
+  showDisclaimerFooter: true
+  contact: "https://github.com/CBite07/Bito"
+  colors:
+    primary: "#237eff"
+    success: "#2ecc71"
+    warning: "#e67e22"
+    danger: "#e74c3c"
+    accent: "#ffc0cb"
+    neutral: "#95a5a6"
+features:
+  meal:
+    enabled: false
+    killSwitch: false
+  assignments:
+    enabled: false
+    killSwitch: false
+  bus:
+    enabled: false
+    killSwitch: false
+  proactive_dm:
+    enabled: false
+    killSwitch: false
+  role_panel:
+    enabled: true
+    killSwitch: false
 roleButtons: []
 embeds:
   roleAssignment:
     title: "본인이 하는 게임을 선택해주세요!"
     description: "버튼을 눌러 역할을 받거나 해제할 수 있습니다."
     color: "#0099ff"
-maintenance:
-  # 기존 학식 메시지 자동 정리가 끝날 때까지 과거 학식 채널 ID를 유지합니다.
-  retiredCafeteriaChannelId: "00000000000000000"
 birthday:
   enabled: true
   channelId: "00000000000000000"

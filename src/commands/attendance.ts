@@ -15,6 +15,9 @@ import {
     listAttendanceLeaderboard,
 } from "../domains/attendance/repository";
 
+import { formatBrandFooter, hexToColorInt } from "../config/brand";
+import { getBrandConfig } from "../utils/config";
+
 function formatTierLabel(totalSeconds: number): string {
     const tier = getAttendanceTier(totalSeconds);
     return tier?.label ?? "언랭크";
@@ -92,6 +95,7 @@ export const attendanceCommand: Command = {
             return;
         }
 
+        const brand = getBrandConfig();
         const subcommand = interaction.options.getSubcommand();
 
         if (subcommand === "내정보") {
@@ -109,7 +113,7 @@ export const attendanceCommand: Command = {
             const todayDone = todaySeconds >= settings.dailyGoalSec;
 
             const embed = new EmbedBuilder()
-                .setColor(0x237EFF)
+                .setColor(hexToColorInt(brand.colors.primary))
                 .setTitle("출석 내정보")
                 .setDescription(`${interaction.user}님의 출석 현황입니다.`)
                 .addFields(
@@ -135,6 +139,8 @@ export const attendanceCommand: Command = {
                     },
                 )
                 .setTimestamp();
+            const footer = formatBrandFooter(brand);
+            if (footer) embed.setFooter({ text: footer });
 
             await interaction.editReply({ embeds: [embed] });
             return;
@@ -157,11 +163,12 @@ export const attendanceCommand: Command = {
                 : "아직 출석 기록이 없습니다.";
 
             const embed = new EmbedBuilder()
-                .setColor(0x237EFF)
+                .setColor(hexToColorInt(brand.colors.primary))
                 .setTitle("출석 순위")
                 .setDescription(description)
-                .setFooter({ text: formatDailyGoalFooter(settings.dailyGoalSec) })
                 .setTimestamp();
+            const footer = formatBrandFooter(brand, formatDailyGoalFooter(settings.dailyGoalSec));
+            if (footer) embed.setFooter({ text: footer });
 
             await interaction.editReply({ embeds: [embed] });
         }

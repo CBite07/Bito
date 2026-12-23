@@ -1,36 +1,40 @@
-import "dotenv/config";
 import { Pool, type PoolClient } from "pg";
+import { getLogger } from "../infra/logger";
 import { reportFatalError } from "../runtime/fatal";
+import { loadEnv } from "./env";
 import { PermanentConfigError } from "./errors";
 
-function parsePositiveInt(key: string, fallback: number): number {
-    const parsed = Number(process.env[key]);
-    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+const logger = getLogger("db");
+
+let poolInstance: Pool | null = null;
+
+export function getPool(): Pool {
+    if (poolInstance) return poolInstance;
+    const env = loadEnv();
+    poolInstance = new Pool({
+        connectionString: env.DATABASE_URL,
+        connectionTimeoutMillis: env.DB_CONNECTION_TIMEOUT_MS,
+        query_timeout: env.DB_QUERY_TIMEOUT_MS,
+        statement_timeout: env.DB_STATEMENT_TIMEOUT_MS,
+        application_name: "bito",
+        max: env.DB_POOL_MAX,
+        options: "-c timezone=UTC",
+    });
+    poolInstance.on("error", (error) => {
+        reportFatalError(error, "PostgreSQL 유휴 연결 오류");
+    });
+    return poolInstance;
 }
 
-const pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    connectionTimeoutMillis: parsePositiveInt("DB_CONNECTION_TIMEOUT_MS", 10_000),
-    query_timeout: parsePositiveInt("DB_QUERY_TIMEOUT_MS", 10_000),
-    statement_timeout: parsePositiveInt("DB_STATEMENT_TIMEOUT_MS", 10_000),
-    application_name: "bito",
-    max: parsePositiveInt("DB_POOL_MAX", 10),
-    options: "-c timezone=UTC",
-});
-
-pool.on("error", (error) => {
-    reportFatalError(error, "PostgreSQL 유휴 연결 오류");
-});
-
 export async function withTransaction<T>(runner: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await pool.connect();
+    const client = await getPool().connect();
     try {
         await client.query("BEGIN");
         const result = await runner(client);
         await client.query("COMMIT");
         return result;
     } catch (error) {
-        await client.query("ROLLBACK").catch((rollbackError) => console.error("[DB] 롤백 실패:", rollbackError));
+        await client.query("ROLLBACK").catch((rollbackError) => logger.error("트랜잭션 롤백 실패", { error: rollbackError }));
         throw error;
     } finally {
         client.release();
@@ -58,7 +62,7 @@ const REQUIRED_COLUMNS: Record<(typeof REQUIRED_TABLES)[number], readonly string
 };
 
 export async function initDB(): Promise<void> {
-    const client = await pool.connect();
+    const client = await getPool().connect();
     try {
         await client.query("SELECT 1");
         const result = await client.query<{ name: string; table_name: string | null }>(
@@ -84,7 +88,7 @@ export async function initDB(): Promise<void> {
         if (missingColumns.length > 0) {
             throw new PermanentConfigError(`DB 마이그레이션이 필요합니다. 누락 열: ${missingColumns.join(", ")}`);
         }
-        console.log("[DB] 연결 및 스키마 검증 완료");
+        logger.info("연결 및 스키마 검증 완료");
     } finally {
         client.release();
     }
@@ -92,13 +96,14 @@ export async function initDB(): Promise<void> {
 
 export async function pingDB(): Promise<number> {
     const startedAt = Date.now();
-    await pool.query("SELECT 1");
+    await getPool().query("SELECT 1");
     return Date.now() - startedAt;
 }
 
 export async function disconnectDB(): Promise<void> {
-    await pool.end();
-    console.log("[DB] 연결 풀 종료 완료");
+    if (!poolInstance) return;
+    const current = poolInstance;
+    poolInstance = null;
+    await current.end();
+    logger.info("연결 풀 종료 완료");
 }
-
-export default pool;

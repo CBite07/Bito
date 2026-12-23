@@ -3,6 +3,13 @@ set -eu
 
 PROJECT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BACKUP_KIND=${1:-daily}
+case "$BACKUP_KIND" in
+    daily|deploy) ;;
+    *)
+        echo "[Backup] 허용되지 않은 백업 종류입니다: $BACKUP_KIND (daily 또는 deploy만 허용)" >&2
+        exit 64
+        ;;
+esac
 BACKUP_DIR="$PROJECT_DIR/backups/postgres"
 if [ -z "${DATABASE_URL:-}" ] && [ -f "$PROJECT_DIR/.env" ]; then
     DATABASE_URL=$(cd "$PROJECT_DIR" && node -e "require('dotenv').config({quiet:true}); process.stdout.write(process.env.DATABASE_URL || '')")
@@ -20,9 +27,14 @@ FINAL="$BACKUP_DIR/bito-${BACKUP_KIND}-${STAMP}.dump"
 TEMP="$FINAL.tmp"
 TEMP_CHECKSUM="$FINAL.sha256.tmp"
 umask 077
-cleanup() { rm -f -- "$TEMP" "$TEMP_CHECKSUM"; }
+TEMP_PGPASS=$(mktemp)
+cleanup() { rm -f -- "$TEMP" "$TEMP_CHECKSUM" "$TEMP_PGPASS"; }
 trap cleanup EXIT INT TERM
-pg_dump --dbname="$DATABASE_URL" --format=custom --compress=9 --no-owner --no-acl --file="$TEMP"
+
+eval "$(node "$PROJECT_DIR/scripts/pg-env.cjs" "$TEMP_PGPASS")"
+export PGPASSFILE="$TEMP_PGPASS"
+
+pg_dump --format=custom --compress=9 --no-owner --no-acl --file="$TEMP"
 pg_restore --list "$TEMP" >/dev/null
 if command -v sha256sum >/dev/null 2>&1; then
     (cd "$BACKUP_DIR" && sha256sum "$(basename "$TEMP")") > "$TEMP_CHECKSUM"

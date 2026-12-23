@@ -9,9 +9,12 @@ import {
     ColorResolvable,
 } from "discord.js";
 import { Command } from "./type";
-import { loadConfig } from "../utils/config";
+import { formatBrandFooter } from "../config/brand";
+import { isFeatureActive } from "../config/features";
+import { getBrandConfig, getFeatureConfig, loadConfig } from "../utils/config";
 import { deleteManagedMessage, getManagedMessage, saveManagedMessage } from "../domains/system/repository";
 import { replyEphemeral, requireGuildId } from "../utils/command";
+import { isSafeAssignableRole } from "../utils/roleSafety";
 
 export const roleAssignCommand: Command = {
     data: new SlashCommandBuilder()
@@ -22,7 +25,12 @@ export const roleAssignCommand: Command = {
     async execute(interaction: ChatInputCommandInteraction) {
         const guildId = await requireGuildId(interaction);
         if (!guildId || !interaction.guild || !interaction.channel || !("send" in interaction.channel) || !("messages" in interaction.channel)) return;
+        if (!isFeatureActive(getFeatureConfig(), "role_panel")) {
+            await replyEphemeral(interaction, "⚠️ 역할 선택창 기능이 현재 비활성화되어 있습니다.");
+            return;
+        }
         const config = loadConfig();
+        const brand = getBrandConfig();
         const { roleButtons, embeds } = config;
         if (!roleButtons || !Array.isArray(roleButtons) || roleButtons.length === 0) {
             await interaction.reply({ content: "부여할 역할이 config.yaml에 설정되어 있지 않습니다.", flags: 64 });
@@ -32,16 +40,18 @@ export const roleAssignCommand: Command = {
         const roleEmbedCfg = embeds?.roleAssignment || {
             title: "역할을 선택해주세요!",
             description: "아래 버튼을 클릭하여 본인에게 맞는 역할을 부여받거나 해제할 수 있습니다.",
-            color: "#237effff",
+            color: brand.colors.primary,
         };
         const roleEmbedTitle = roleEmbedCfg.title || "역할을 선택해주세요!";
         const roleEmbedDescription = roleEmbedCfg.description || "아래 버튼을 클릭하여 본인에게 맞는 역할을 부여받거나 해제할 수 있습니다.";
-        const roleEmbedColor = (roleEmbedCfg.color || "#237eff") as ColorResolvable;
+        const roleEmbedColor = (roleEmbedCfg.color || brand.colors.primary) as ColorResolvable;
 
         const embed = new EmbedBuilder()
             .setTitle(roleEmbedTitle)
             .setDescription(roleEmbedDescription)
             .setColor(roleEmbedColor);
+        const footer = formatBrandFooter(brand);
+        if (footer) embed.setFooter({ text: footer });
 
         // Filter valid styles and group buttons into rows (max 5 per row)
         const components: ActionRowBuilder<ButtonBuilder>[] = [];
@@ -50,7 +60,10 @@ export const roleAssignCommand: Command = {
         const botMember = interaction.guild.members.me ?? await interaction.guild.members.fetchMe();
         const safeButtons = roleButtons.filter((button) => {
             const role = interaction.guild?.roles.cache.get(button.roleId);
-            return !!role && !role.managed && !role.permissions.has(PermissionFlagsBits.Administrator) && botMember.roles.highest.position > role.position;
+            return !!role && isSafeAssignableRole(role, {
+                guildId,
+                botHighestPosition: botMember.roles.highest.position,
+            });
         });
         if (safeButtons.length === 0) {
             await replyEphemeral(interaction, "부여 가능한 안전한 역할 버튼이 없습니다. 역할 계층과 설정을 확인해주세요.");

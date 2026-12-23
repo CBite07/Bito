@@ -1,0 +1,21 @@
+{
+  "anyang-station": {
+    "stopId": "anyang-station",
+    "stopName": "안양역 셔틀 정류장 (픽스처)",
+    "updatedAt": "2026-12-23T08:10:00+09:00",
+    "arrivals": [
+      {
+        "routeName": "대림대 셔틀",
+        "etaMinutes": 4,
+        "remainingStops": 2,
+        "status": "approaching"
+      },
+      {
+        "routeName": "마을버스 10-1",
+        "etaMinutes": 9,
+        "remainingStops": 5,
+        "status": "running"
+      }
+    ]
+  }
+}

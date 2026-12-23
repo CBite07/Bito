@@ -41,7 +41,6 @@ export async function runDoctor(): Promise<DoctorSummary> {
     });
     await run("PostgreSQL 스키마", () => initDB());
 
-    loadConfig();
     results.push(await checkUrl("Discord API", "https://discord.com/api/v10/gateway"));
 
     for (const result of results) console.log(`[${result.status}] ${result.title} - ${result.message}`);
