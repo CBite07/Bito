@@ -3,6 +3,7 @@ import test from "node:test";
 import {
     deleteLegacyCafeteriaMessages,
     isLegacyCafeteriaMessage,
+    isUnknownChannelError,
     type LegacyMessage,
 } from "../features/cafeteriaRetirement";
 import { finalizeCafeteriaRetirement } from "../domains/system/repository";
@@ -95,3 +96,11 @@ test("DB에서는 cafeteria 이력만 지우고 birthday 이력을 보존한다"
     assert.equal(completedKeys.has("retire-cafeteria-v1"), true);
     assert.match(queries[0] ?? "", /WHERE kind = 'cafeteria'/);
 });
+
+test("Discord 오류 중 Unknown Channel(10003)만 식별한다", () => {
+    assert.equal(isUnknownChannelError({ code: 10003 }), true);
+    assert.equal(isUnknownChannelError({ code: 10008 }), false);
+    assert.equal(isUnknownChannelError(new Error("network error")), false);
+    assert.equal(isUnknownChannelError(null), false);
+});
+

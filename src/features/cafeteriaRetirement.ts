@@ -20,8 +20,12 @@ export function isLegacyCafeteriaMessage(message: LegacyMessage, botUserId: stri
     return message.authorId === botUserId && message.firstEmbedTitle?.startsWith(LEGACY_TITLE_PREFIX) === true;
 }
 
-function isUnknownMessageError(error: unknown): boolean {
+export function isUnknownMessageError(error: unknown): boolean {
     return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === 10008;
+}
+
+export function isUnknownChannelError(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === 10003;
 }
 
 export async function deleteLegacyCafeteriaMessages(
@@ -70,33 +74,50 @@ export async function runCafeteriaRetirement(client: Client): Promise<void> {
     }
     if (!client.user) throw new Error("Discord 로그인 전에 학식 정리를 실행할 수 없습니다.");
 
-    const channel = await client.channels.fetch(channelId).catch(() => null);
-    if (!channel?.isTextBased() || !("messages" in channel) || !("permissionsFor" in channel)) {
-        throw new PermanentConfigError(`기존 학식 채널(${channelId})의 메시지 기록을 읽을 수 없습니다.`);
-    }
-    const permissions = channel.permissionsFor(client.user.id);
-    if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])) {
-        throw new PermanentConfigError("기존 학식 채널을 정리하려면 ViewChannel과 ReadMessageHistory 권한이 필요합니다.");
+    let channel: Awaited<ReturnType<typeof client.channels.fetch>> | null = null;
+    try {
+        channel = await client.channels.fetch(channelId);
+    } catch (error) {
+        if (isUnknownChannelError(error)) {
+            console.warn(`[Maintenance] 기존 학식 채널(${channelId})이 이미 Discord에서 삭제되었습니다. 메시지 정리를 건너뜁니다.`);
+        } else {
+            throw error;
+        }
     }
 
-    const result = await deleteLegacyCafeteriaMessages(async (before) => {
-        const messages = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
-        return messages.map((message) => ({
-            id: message.id,
-            authorId: message.author.id,
-            firstEmbedTitle: message.embeds[0]?.title ?? null,
-            delete: () => message.delete(),
-        }));
-    }, client.user.id);
+    let scanned = 0;
+    let deleted = 0;
+
+    if (channel) {
+        if (!channel.isTextBased() || !("messages" in channel) || !("permissionsFor" in channel)) {
+            throw new PermanentConfigError(`기존 학식 채널(${channelId})의 메시지 기록을 읽을 수 없습니다.`);
+        }
+        const permissions = channel.permissionsFor(client.user.id);
+        if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])) {
+            throw new PermanentConfigError("기존 학식 채널을 정리하려면 ViewChannel과 ReadMessageHistory 권한이 필요합니다.");
+        }
+
+        const result = await deleteLegacyCafeteriaMessages(async (before) => {
+            const messages = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+            return messages.map((message) => ({
+                id: message.id,
+                authorId: message.author.id,
+                firstEmbedTitle: message.embeds[0]?.title ?? null,
+                delete: () => message.delete(),
+            }));
+        }, client.user.id);
+        scanned = result.scanned;
+        deleted = result.deleted;
+    }
 
     const { HOME_GUILD_ID } = loadEnv();
     const removedDeliveries = await completeCafeteriaRetirement(CAFETERIA_RETIREMENT_KEY, {
         guildId: HOME_GUILD_ID,
         channelId,
-        scannedMessages: result.scanned,
-        deletedMessages: result.deleted,
+        scannedMessages: scanned,
+        deletedMessages: deleted,
     });
     console.log(
-        `[Maintenance] 학식 기능 정리 완료: 메시지 ${result.deleted}/${result.scanned}개, DB 이력 ${removedDeliveries}개 삭제`,
+        `[Maintenance] 학식 기능 정리 완료: 메시지 ${deleted}/${scanned}개, DB 이력 ${removedDeliveries}개 삭제`,
     );
 }
