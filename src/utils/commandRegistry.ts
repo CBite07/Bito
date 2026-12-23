@@ -1,13 +1,20 @@
 import { createHash } from "node:crypto";
 import { Collection, REST, Routes } from "discord.js";
 import type { Command } from "../commands/type";
+import { alertPanelCommand } from "../commands/alertPanel";
+import { assignmentCommand } from "../commands/assignment";
 import { attendanceCommand } from "../commands/attendance";
+import { busCommand } from "../commands/bus";
 import { clearCommand } from "../commands/clear";
 import { inviteLinkCommand } from "../commands/inviteLink";
 import { lockCommand } from "../commands/lock";
 import { massRoleCommand } from "../commands/massRole";
+import { deleteMyDataCommand, myDataCommand } from "../commands/myData";
 import { roleAssignCommand } from "../commands/roleAssign";
 import { statusCommand } from "../commands/status";
+import { todayMealCommand } from "../commands/todayMeal";
+import { isFeatureActive, type FeatureConfig } from "../config/features";
+import { getFeatureConfig } from "./config";
 
 export type CommandCatalog = {
     commandMap: Collection<string, Command>;
@@ -115,16 +122,27 @@ function toComparable(command: ComparableCommand): ComparableCommand {
     };
 }
 
-export function loadCommandCatalog(): CommandCatalog {
+export function loadCommandCatalog(features: FeatureConfig = getFeatureConfig()): CommandCatalog {
     const commands: Command[] = [
+        alertPanelCommand,
+        assignmentCommand,
         attendanceCommand,
         clearCommand,
+        deleteMyDataCommand,
         inviteLinkCommand,
         lockCommand,
         massRoleCommand,
+        myDataCommand,
         roleAssignCommand,
         statusCommand,
+        todayMealCommand,
     ];
+
+    // 통학 버스 기능(bus)은 기획 검토 중이므로 플래그가 ON일 때만 명령어 등록
+    if (isFeatureActive(features, "bus")) {
+        commands.push(busCommand);
+    }
+
     const commandMap = new Collection<string, Command>();
     const commandBodies: CommandBody[] = [];
 

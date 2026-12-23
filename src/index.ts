@@ -7,19 +7,24 @@ import {
     DiscordjsErrorCodes,
     GatewayIntentBits,
     Options,
+    Partials,
     PermissionFlagsBits,
     type PermissionResolvable,
 } from "discord.js";
 import type { Command } from "./commands/type";
 import { updateFriendListMessage } from "./commands/friend";
+import { getTodayMealService } from "./commands/todayMeal";
+import { isFeatureActive } from "./config/features";
+import { dispatchGuildAssignmentReminders } from "./domains/assignments/service";
 import { initDB, disconnectDB } from "./utils/db";
-import { getBrandConfig, loadConfig } from "./utils/config";
+import { getBrandConfig, getFeatureConfig, loadConfig } from "./utils/config";
 import { loadEnv } from "./utils/env";
 import { PermanentConfigError, formatError } from "./utils/errors";
 import { loadCommandCatalog } from "./utils/commandRegistry";
 import { handleInteractionPipeline } from "./pipeline/interactionPipeline";
 import { startAttendanceTracker, stopAttendanceTracker } from "./features/attendance";
 import { registerBirthdayJob } from "./features/birthdayScheduler";
+import { handleProactiveDmMessage, runScheduledProactiveCheckin } from "./features/proactiveDm/engine";
 import { getLogger, sanitizeText } from "./infra/logger";
 import { AppScheduler } from "./infra/scheduler";
 import { runtimeStatus } from "./runtime/status";
@@ -37,7 +42,9 @@ class BitoClient extends Client {
                 GatewayIntentBits.Guilds,
                 GatewayIntentBits.GuildMembers,
                 GatewayIntentBits.GuildVoiceStates,
+                GatewayIntentBits.DirectMessages,
             ],
+            partials: [Partials.Channel],
             makeCache: Options.cacheWithLimits({
                 ...Options.DefaultMakeCacheSettings,
                 MessageManager: 20,
@@ -84,6 +91,7 @@ async function shutdown(exitCode: number): Promise<void> {
         await scheduler.stopAll();
         await stopAttendanceTracker(client);
         client.removeAllListeners("interactionCreate");
+        client.removeAllListeners("messageCreate");
         client.destroy();
         await disconnectDB();
     } catch (error) {
@@ -179,9 +187,10 @@ async function validateDiscordResources(): Promise<void> {
 async function bootstrap(): Promise<void> {
     installProcessHandlers();
     const env = loadEnv();
-    loadConfig();
+    const config = loadConfig();
     const brand = getBrandConfig();
-    const catalog = loadCommandCatalog();
+    const features = getFeatureConfig();
+    const catalog = loadCommandCatalog(features);
     client.commands = catalog.commandMap;
     logger.info("명령어 로드 완료", { botName: brand.name, commandCount: catalog.commandBodies.length });
 
@@ -205,8 +214,43 @@ async function bootstrap(): Promise<void> {
         });
     });
 
+    client.on("messageCreate", (message) => {
+        void handleProactiveDmMessage(message).catch((error) => {
+            logger.error("능동형 DM 메시지 처리 실패", { error });
+        });
+    });
+
     registerBirthdayJob(scheduler, client);
     await startAttendanceTracker(client, scheduler);
+
+    if (isFeatureActive(features, "meal")) {
+        const mealService = getTodayMealService(sendAdminAlert);
+        mealService.registerScheduledSyncs(scheduler, {
+            schedules: config.meal?.schedules,
+            jitterMaxMs: config.meal?.jitterMaxMs,
+        });
+    }
+
+    if (isFeatureActive(features, "assignments")) {
+        scheduler.registerInterval({
+            name: "assignment-reminders",
+            intervalMs: 60_000,
+            run: async () => {
+                await dispatchGuildAssignmentReminders(client, env.HOME_GUILD_ID);
+            },
+        });
+    }
+
+    if (isFeatureActive(features, "proactive_dm") && isFeatureActive(features, "assignments")) {
+        scheduler.registerCron({
+            name: "proactive-assignment-checkin",
+            schedule: "0 19 * * 1-5",
+            run: async () => {
+                await runScheduledProactiveCheckin(client, env.HOME_GUILD_ID);
+            },
+        });
+    }
+
     scheduler.registerInterval({
         name: "memory-monitor",
         intervalMs: 60 * 60 * 1000,

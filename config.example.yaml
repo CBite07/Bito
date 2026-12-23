@@ -29,6 +29,20 @@ features:
   role_panel:
     enabled: true
     killSwitch: false
+# 길드별 알림 수신 역할 ID (또는 /알림역할 설정 명령으로 DB에 등록)
+# 예: meal: { roleId: "000000000000000000", label: "오늘의 메뉴 알림" }
+notificationRoles: {}
+meal:
+  schedules:
+    - "0 7 * * *"
+    - "30 10 * * *"
+  jitterMaxMs: 120000
+  pageUrl: "https://www.daelim.ac.kr/cms/FrCon/index.do?MENU_ID=1450"
+  # 확인된 '오늘의 메뉴' JSON/HTML 엔드포인트가 있을 때만 설정 (미설정 시 Fixture/캐시 전용)
+  # endpointUrl: "https://..."
+  # fixturePath: "fixtures/today-meal.json"
+bus:
+  timetableUrl: "https://www.daelim.ac.kr/cms/FrCon/index.do?MENU_ID=460"
 roleButtons: []
 embeds:
   roleAssignment:

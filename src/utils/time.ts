@@ -29,3 +29,23 @@ export function isValidMonthDay(month: number, day: number, referenceYear = 2000
     const value = new Date(Date.UTC(referenceYear, month - 1, day, 12));
     return value.getUTCFullYear() === referenceYear && value.getUTCMonth() + 1 === month && value.getUTCDate() === day;
 }
+
+export function getLocalHour(date = new Date(), timeZone = DEFAULT_TIME_ZONE): number {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hourCycle: "h23" }).formatToParts(date);
+    const hour = parts.find((part) => part.type === "hour")?.value;
+    return Number(hour ?? 0) % 24;
+}
+
+export function formatKstDateTime(date: Date, timeZone = DEFAULT_TIME_ZONE): string {
+    const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+    }).formatToParts(date);
+    const values = Object.fromEntries(parts.filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day} ${values.hour}:${values.minute} KST`;
+}

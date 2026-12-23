@@ -1,6 +1,6 @@
 import { getPool } from "../../utils/db";
 
-export type ManagedMessageKind = "friend-book" | "role-assignment";
+export type ManagedMessageKind = "friend-book" | "role-assignment" | "notification-role-panel";
 
 export async function getManagedMessage(guildId: string, kind: ManagedMessageKind): Promise<{ channelId: string; messageId: string } | null> {
     const result = await getPool().query<{ channelId: string; messageId: string }>(

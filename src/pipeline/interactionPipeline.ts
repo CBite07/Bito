@@ -1,9 +1,30 @@
 import { Collection, Interaction } from "discord.js";
+import { handleAssignmentCreateModal } from "../commands/assignment";
 import { handleFriendBookPagination, handleFriendBookSelect, handleFriendModalSubmit } from "../commands/friend";
+import { handleMassRoleConfirmation } from "../commands/massRole";
+import {
+    handleMyDataDeleteButton,
+    MYDATA_DELETE_CANCEL_PREFIX,
+    MYDATA_DELETE_CONFIRM_PREFIX,
+} from "../commands/myData";
 import { Command } from "../commands/type";
 import { isFeatureActive } from "../config/features";
+import {
+    ASSIGNMENT_CREATE_MODAL_ID,
+    ASSIGNMENT_DONE_PREFIX,
+    ASSIGNMENT_SNOOZE_PREFIX,
+    DM_OPTOUT_ALL_BUTTON_ID,
+    handleAssignmentDmButton,
+} from "../domains/assignments/service";
+import {
+    handleNotificationRoleButton,
+    NOTIFICATION_ROLE_BUTTON_PREFIX,
+} from "../features/notificationRolePanel";
+import {
+    handleProactiveDmButton,
+    PROACTIVE_DM_BUTTON_PREFIX,
+} from "../features/proactiveDm/engine";
 import { handleRoleAssignment } from "../features/roleAssignment";
-import { handleMassRoleConfirmation } from "../commands/massRole";
 import { getLogger } from "../infra/logger";
 import { getBrandConfig, getFeatureConfig } from "../utils/config";
 import { loadEnv } from "../utils/env";
@@ -40,6 +61,15 @@ function isFriendModal(customId: string) {
     );
 }
 
+function isAllowedDmButton(customId: string): boolean {
+    return (
+        customId === DM_OPTOUT_ALL_BUTTON_ID ||
+        customId.startsWith(ASSIGNMENT_DONE_PREFIX) ||
+        customId.startsWith(ASSIGNMENT_SNOOZE_PREFIX) ||
+        customId.startsWith(PROACTIVE_DM_BUTTON_PREFIX)
+    );
+}
+
 async function handleChatInput(client: CommandClient, interaction: Interaction) {
     if (!interaction.isChatInputCommand()) return false;
 
@@ -68,11 +98,44 @@ async function handleAutocomplete(client: CommandClient, interaction: Interactio
     return true;
 }
 
-async function handleButton(interaction: Interaction) {
+async function handleButton(interaction: Interaction, homeGuildId: string) {
     if (!interaction.isButton()) return false;
 
     if (interaction.customId.startsWith("massrole_confirm_")) {
         await executeInteractionSafely(interaction, interaction.customId, () => handleMassRoleConfirmation(interaction));
+        return true;
+    }
+
+    if (interaction.customId.startsWith(NOTIFICATION_ROLE_BUTTON_PREFIX)) {
+        await executeInteractionSafely(interaction, interaction.customId, () => handleNotificationRoleButton(interaction));
+        return true;
+    }
+
+    if (
+        interaction.customId.startsWith(MYDATA_DELETE_CONFIRM_PREFIX) ||
+        interaction.customId.startsWith(MYDATA_DELETE_CANCEL_PREFIX)
+    ) {
+        await executeInteractionSafely(interaction, interaction.customId, async () => {
+            await handleMyDataDeleteButton(interaction);
+        });
+        return true;
+    }
+
+    if (
+        interaction.customId === DM_OPTOUT_ALL_BUTTON_ID ||
+        interaction.customId.startsWith(ASSIGNMENT_DONE_PREFIX) ||
+        interaction.customId.startsWith(ASSIGNMENT_SNOOZE_PREFIX)
+    ) {
+        await executeInteractionSafely(interaction, interaction.customId, async () => {
+            await handleAssignmentDmButton(interaction, homeGuildId);
+        });
+        return true;
+    }
+
+    if (interaction.customId.startsWith(PROACTIVE_DM_BUTTON_PREFIX)) {
+        await executeInteractionSafely(interaction, interaction.customId, async () => {
+            await handleProactiveDmButton(interaction, homeGuildId);
+        });
         return true;
     }
 
@@ -104,8 +167,15 @@ async function handleSelectMenu(interaction: Interaction) {
     return true;
 }
 
-async function handleModal(interaction: Interaction) {
+async function handleModal(interaction: Interaction, homeGuildId: string) {
     if (!interaction.isModalSubmit()) return false;
+
+    if (interaction.customId === ASSIGNMENT_CREATE_MODAL_ID) {
+        await executeInteractionSafely(interaction, interaction.customId, async () => {
+            await handleAssignmentCreateModal(interaction, homeGuildId);
+        });
+        return true;
+    }
 
     if (isFriendModal(interaction.customId)) {
         await executeInteractionSafely(interaction, interaction.customId, async () => {
@@ -128,13 +198,15 @@ export async function handleInteractionPipeline(
         return;
     }
     const homeGuildId = options.homeGuildId ?? loadEnv().HOME_GUILD_ID;
-    if (interaction.guildId !== homeGuildId) {
+    const isPermittedDm = interaction.guildId === null && interaction.isButton() && isAllowedDmButton(interaction.customId);
+    if (interaction.guildId !== homeGuildId && !isPermittedDm) {
         if (interaction.isRepliable()) await replyEphemeral(interaction, brand.messages.guildOnly);
         return;
     }
     if (!interaction.isAutocomplete()) {
         const limiter = options.rateLimiter ?? defaultRateLimiter;
-        const rateLimit = limiter.consume(`${interaction.guildId}:${interaction.user.id}`);
+        const scopeKey = interaction.guildId ?? "dm";
+        const rateLimit = limiter.consume(`${scopeKey}:${interaction.user.id}`);
         if (!rateLimit.allowed) {
             if (interaction.isRepliable()) {
                 const seconds = Math.ceil(rateLimit.retryAfterMs / 1000);
@@ -146,6 +218,6 @@ export async function handleInteractionPipeline(
     if (await handleChatInput(client, interaction)) return;
     if (await handleAutocomplete(client, interaction)) return;
     if (await handleSelectMenu(interaction)) return;
-    if (await handleButton(interaction)) return;
-    await handleModal(interaction);
+    if (await handleButton(interaction, homeGuildId)) return;
+    await handleModal(interaction, homeGuildId);
 }

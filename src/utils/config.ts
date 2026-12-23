@@ -36,11 +36,35 @@ const attendanceTierSchema = z.object({
     roleId: optionalSnowflake,
 }).strict();
 
+const notificationRoleEntrySchema = z.object({
+    roleId: snowflake,
+    label: z.string().trim().min(1).max(80).optional(),
+    emoji: z.string().max(100).optional(),
+    description: z.string().trim().max(120).optional(),
+}).strict();
+
 export const appConfigSchema = z.object({
     inviteLink: discordInviteUrl,
     bannerUrl: httpUrl.optional(),
     brand: brandConfigInputSchema.optional(),
     features: featuresConfigInputSchema.optional(),
+    notificationRoles: z.object({
+        meal: notificationRoleEntrySchema.optional(),
+        assignments: notificationRoleEntrySchema.optional(),
+        bus: notificationRoleEntrySchema.optional(),
+        announcements: notificationRoleEntrySchema.optional(),
+    }).strict().optional(),
+    meal: z.object({
+        schedules: z.array(cronExpression).min(1).max(2).default(["0 7 * * *", "30 10 * * *"]),
+        jitterMaxMs: z.number().int().min(0).max(600_000).default(120_000),
+        announceChannelId: optionalSnowflake,
+        pageUrl: httpUrl.optional(),
+        endpointUrl: httpUrl.optional(),
+        fixturePath: z.string().trim().min(1).optional(),
+    }).strict().optional(),
+    bus: z.object({
+        timetableUrl: httpUrl.optional(),
+    }).strict().optional(),
     roleButtons: z.array(roleButtonSchema).max(25).default([]),
     embeds: z.object({
         roleAssignment: z.object({

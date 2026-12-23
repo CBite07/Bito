@@ -49,6 +49,14 @@ const REQUIRED_TABLES = [
     "ManagedMessage",
     "NotificationDelivery",
     "MaintenanceTask",
+    "GuildRolePanelConfig",
+    "UserNotificationPreference",
+    "Course",
+    "UserCourseSubscription",
+    "Assignment",
+    "AssignmentReminderDelivery",
+    "ProactiveDmState",
+    "CacheSnapshot",
 ] as const;
 
 const REQUIRED_COLUMNS: Record<(typeof REQUIRED_TABLES)[number], readonly string[]> = {
@@ -59,6 +67,14 @@ const REQUIRED_COLUMNS: Record<(typeof REQUIRED_TABLES)[number], readonly string
     ManagedMessage: ["guildId", "kind", "channelId", "messageId"],
     NotificationDelivery: ["guildId", "kind", "localDate"],
     MaintenanceTask: ["key", "completedAt", "details"],
+    GuildRolePanelConfig: ["guildId", "roleKey", "roleId", "label", "enabled"],
+    UserNotificationPreference: ["guildId", "userId", "dmOptOut", "dmFailureCount", "assignmentLeadMinutes"],
+    Course: ["id", "guildId", "ownerUserId", "kind", "name"],
+    UserCourseSubscription: ["guildId", "userId", "courseId"],
+    Assignment: ["id", "guildId", "userId", "courseName", "isElective", "title", "dueAt"],
+    AssignmentReminderDelivery: ["assignmentId", "stageKey", "userId"],
+    ProactiveDmState: ["guildId", "userId", "topic", "step", "promptCount", "dismissed"],
+    CacheSnapshot: ["cacheKey", "payload", "fetchedAt"],
 };
 
 export async function initDB(): Promise<void> {

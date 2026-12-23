@@ -7,35 +7,41 @@ import type {
     UserDataDeletionSummary,
 } from "./index";
 
-type KvRecord = {
-    value: unknown;
-    expiresAt: number | null;
-};
-
 /**
  * 기존 PostgreSQL 스키마를 파괴적으로 변경하지 않고 동작하는 StoragePort 구현.
  * - profiles / deleteUserData는 기존 PostgreSQL 테이블에 직접 연결된다.
- * - kv는 Phase 2에서 전용 캐시 스냅샷 테이블 마이그레이션 승인 전까지 프로세스 메모리 스냅샷으로 동작한다.
+ * - kv는 CacheSnapshot 테이블을 사용해 재시작 이후에도 직전 정상 캐시를 복원한다.
  */
 export class PostgresStorage implements StoragePort {
-    private readonly kvMap = new Map<string, KvRecord>();
-
     public readonly kv: KeyValueStore = {
         get: async <T>(key: string): Promise<T | null> => {
-            const record = this.kvMap.get(key);
+            const res = await getPool().query<{ payload: { value: T; expiresAt: number | null } }>(
+                `SELECT payload FROM "CacheSnapshot" WHERE "cacheKey" = $1`,
+                [key],
+            );
+            const record = res.rows[0]?.payload;
             if (!record) return null;
             if (record.expiresAt !== null && Date.now() > record.expiresAt) {
-                this.kvMap.delete(key);
+                await getPool().query(`DELETE FROM "CacheSnapshot" WHERE "cacheKey" = $1`, [key]).catch(() => undefined);
                 return null;
             }
-            return structuredClone(record.value) as T;
+            return record.value;
         },
         set: async <T>(key: string, value: T, ttlMs?: number): Promise<void> => {
             const expiresAt = ttlMs !== undefined ? Date.now() + ttlMs : null;
-            this.kvMap.set(key, { value: structuredClone(value), expiresAt });
+            await getPool().query(
+                `INSERT INTO "CacheSnapshot" ("cacheKey", payload, "fetchedAt", "updatedAt")
+                 VALUES ($1, $2::jsonb, NOW(), NOW())
+                 ON CONFLICT ("cacheKey") DO UPDATE SET
+                   payload = EXCLUDED.payload,
+                   "fetchedAt" = NOW(),
+                   "updatedAt" = NOW()`,
+                [key, JSON.stringify({ value, expiresAt })],
+            );
         },
         delete: async (key: string): Promise<boolean> => {
-            return this.kvMap.delete(key);
+            const res = await getPool().query(`DELETE FROM "CacheSnapshot" WHERE "cacheKey" = $1`, [key]);
+            return (res.rowCount ?? 0) > 0;
         },
     };
 
