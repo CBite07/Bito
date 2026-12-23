@@ -392,6 +392,11 @@ export class PostgresPhase2Store implements Phase2Store {
             if (scope.profile) {
                 const res = await client.query(`DELETE FROM "Profile" WHERE "guildId" = $1 AND "userId" = $2`, [guildId, userId]);
                 profileDeleted = (res.rowCount ?? 0) > 0;
+                const bdayState = await client.query(
+                    `DELETE FROM "ProactiveDmState" WHERE "guildId" = $1 AND "userId" = $2 AND topic = 'birthday_onboarding'`,
+                    [guildId, userId],
+                );
+                proactiveStatesDeleted += bdayState.rowCount ?? 0;
             }
             if (scope.courses) {
                 const subRes = await client.query(`DELETE FROM "UserCourseSubscription" WHERE "guildId" = $1 AND "userId" = $2`, [guildId, userId]);
@@ -402,10 +407,15 @@ export class PostgresPhase2Store implements Phase2Store {
             if (scope.assignments) {
                 const assignRes = await client.query(`DELETE FROM "Assignment" WHERE "guildId" = $1 AND "userId" = $2`, [guildId, userId]);
                 assignmentsDeleted = assignRes.rowCount ?? 0;
+                const assignState = await client.query(
+                    `DELETE FROM "ProactiveDmState" WHERE "guildId" = $1 AND "userId" = $2 AND topic = 'assignment_checkin'`,
+                    [guildId, userId],
+                );
+                proactiveStatesDeleted += assignState.rowCount ?? 0;
             }
             if (scope.preferences) {
                 const stateRes = await client.query(`DELETE FROM "ProactiveDmState" WHERE "guildId" = $1 AND "userId" = $2`, [guildId, userId]);
-                proactiveStatesDeleted = stateRes.rowCount ?? 0;
+                proactiveStatesDeleted += stateRes.rowCount ?? 0;
                 const prefRes = await client.query(`DELETE FROM "UserNotificationPreference" WHERE "guildId" = $1 AND "userId" = $2`, [guildId, userId]);
                 preferencesDeleted = (prefRes.rowCount ?? 0) > 0;
             }

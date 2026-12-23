@@ -155,11 +155,25 @@ export class TodayMealService {
                 name: `meal-sync-${index + 1}`,
                 schedule,
                 run: async () => {
+                    const features = this.getFeatures();
+                    if (!features.meal.enabled || features.meal.killSwitch) {
+                        this.logger.info("Kill Switch 또는 비활성 설정으로 학식 스케줄 수집 스킵", {
+                            enabled: features.meal.enabled,
+                            killSwitch: features.meal.killSwitch,
+                        });
+                        return;
+                    }
                     if (jitterMaxMs > 0) {
                         const delayMs = Math.floor(this.randomFn() * jitterMaxMs);
                         if (delayMs > 0) {
                             await this.sleepFn(delayMs);
                         }
+                    }
+                    // 지터 대기 도중 Kill Switch가 발동되었을 수 있으므로 재확인
+                    const rechecked = this.getFeatures();
+                    if (!rechecked.meal.enabled || rechecked.meal.killSwitch) {
+                        this.logger.info("지터 대기 후 Kill Switch 감지 — 학식 수집 중단");
+                        return;
                     }
                     await this.syncTodayMeal(formatLocalDate());
                 },

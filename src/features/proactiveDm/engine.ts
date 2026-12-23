@@ -26,6 +26,7 @@ import { resolveGuildNotificationRoles } from "../notificationRolePanel";
 import { getLogger, type Logger } from "../../infra/logger";
 import { getBrandConfig, getFeatureConfig } from "../../utils/config";
 import { replyEphemeral } from "../../utils/command";
+import { SlidingWindowRateLimiter } from "../../utils/rateLimit";
 import { formatKstDateTime } from "../../utils/time";
 import {
     assignmentDraftPayloadSchema,
@@ -163,6 +164,7 @@ export class ProactiveDmEngine {
     private readonly assignmentService: AssignmentService;
     private readonly getBrand: () => BrandConfig;
     private readonly nlParser?: NaturalLanguageAssignmentParser;
+    private readonly nlRateLimiter: SlidingWindowRateLimiter;
     private readonly cooldownMs: number;
     private readonly snoozeMs: number;
     private readonly maxPrompts: number;
@@ -173,6 +175,7 @@ export class ProactiveDmEngine {
         assignmentService: AssignmentService;
         getBrand: () => BrandConfig;
         nlParser?: NaturalLanguageAssignmentParser;
+        nlRateLimiter?: SlidingWindowRateLimiter;
         cooldownMs?: number;
         snoozeMs?: number;
         maxPrompts?: number;
@@ -182,6 +185,11 @@ export class ProactiveDmEngine {
         this.assignmentService = options.assignmentService;
         this.getBrand = options.getBrand;
         this.nlParser = options.nlParser;
+        // 선택적 NL/LLM 파서 호출 과금 폭주 방지: 사용자당 10분 최대 5회 제한
+        this.nlRateLimiter = options.nlRateLimiter ?? new SlidingWindowRateLimiter({
+            maxRequests: 5,
+            windowMs: 10 * 60_000,
+        });
         this.cooldownMs = options.cooldownMs ?? DEFAULT_COOLDOWN_MS;
         this.snoozeMs = options.snoozeMs ?? DEFAULT_SNOOZE_MS;
         this.maxPrompts = options.maxPrompts ?? DEFAULT_MAX_PROMPTS;
@@ -309,13 +317,26 @@ export class ProactiveDmEngine {
         }
 
         if (active.step === "awaiting_assignment_input") {
-            const parsed = await parseAssignmentText(trimmed, { now, nlParser: this.nlParser });
+            let nlRateLimited = false;
+            const parsed = await parseAssignmentText(trimmed, {
+                now,
+                nlParser: this.nlParser,
+                allowNlCall: () => {
+                    const check = this.nlRateLimiter.consume(`nl:${params.userId}`);
+                    if (!check.allowed) {
+                        nlRateLimited = true;
+                        return false;
+                    }
+                    return true;
+                },
+            });
             if (!parsed) {
                 return {
                     handled: true,
                     requiresConfirmation: false,
-                    message:
-                        "❓ 과제 내용을 이해하지 못했어요.\n예시: `교양 심리학개론 독후감 내일 23:59` 또는 `자료구조 | 스택 과제 | 오늘 23:59`",
+                    message: nlRateLimited
+                        ? "⏳ 자연어 해석 요청이 너무 많습니다. 잠시 후 다시 시도하거나 아래 형식으로 입력해주세요.\n예시: `교양 심리학개론 독후감 내일 23:59` 또는 `자료구조 | 스택 과제 | 오늘 23:59`"
+                        : "❓ 과제 내용을 이해하지 못했어요.\n예시: `교양 심리학개론 독후감 내일 23:59` 또는 `자료구조 | 스택 과제 | 오늘 23:59`",
                 };
             }
             if (parsed.draft.dueAt.getTime() <= now.getTime()) {

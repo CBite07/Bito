@@ -227,6 +227,9 @@ export class InMemoryPhase2Store implements Phase2Store {
 
         if (scope.profile) {
             profileDeleted = this.profiles.delete(`${guildId}:${userId}`);
+            if (this.proactiveStates.delete(`${guildId}:${userId}:birthday_onboarding`)) {
+                proactiveStatesDeleted += 1;
+            }
         }
         if (scope.courses) {
             for (const [id, course] of [...this.courses.entries()]) {
@@ -252,6 +255,9 @@ export class InMemoryPhase2Store implements Phase2Store {
             }
             for (const key of [...this.reminderDeliveries]) {
                 if (key.endsWith(`:${userId}`)) this.reminderDeliveries.delete(key);
+            }
+            if (this.proactiveStates.delete(`${guildId}:${userId}:assignment_checkin`)) {
+                proactiveStatesDeleted += 1;
             }
         }
         if (scope.preferences) {

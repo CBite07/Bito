@@ -273,6 +273,11 @@ async function bootstrap(): Promise<void> {
         }
     });
     runtimeStatus.setReady(true);
+    if (isFeatureActive(features, "assignments")) {
+        void scheduler.triggerNow("assignment-reminders").catch((error) => {
+            logger.error("초기 과제 리마인드 복구 실행 실패", { error });
+        });
+    }
     logger.info(`${brand.name} 준비 완료`, { botName: brand.name, unofficial: brand.isUnofficial });
 }
 

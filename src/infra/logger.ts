@@ -10,7 +10,7 @@ const LEVEL_WEIGHT: Record<LogLevel, number> = {
 
 const REDACTED = "[REDACTED]";
 
-const SENSITIVE_KEY_PATTERN = /(token|secret|password|passwd|authorization|cookie|apikey|api_key|database_?url|phone|instagram|everytime|credential|private_?key)/i;
+const SENSITIVE_KEY_PATTERN = /(token|secret|password|passwd|authorization|cookie|apikey|api_key|database_?url|phone|instagram|everytime|birthday|pendingpayload|credential|private_?key)/i;
 const ENV_SECRET_NAME_PATTERN = /(?:^|_)(TOKEN|SECRET|PASSWORD|PASSWD|KEY|DATABASE_URL)$/i;
 const DISCORD_TOKEN_PATTERN = /\b[MN][A-Za-z0-9_-]{20,28}\.[A-Za-z0-9_-]{4,10}\.[A-Za-z0-9_-]{20,}\b/g;
 const POSTGRES_URL_PATTERN = /postgres(?:ql)?:\/\/[^\s"'<>]+/gi;

@@ -148,3 +148,16 @@ export function formatBrandFooter(brand: BrandConfig, detail?: string): string |
 export function hexToColorInt(color: `#${string}`): number {
     return Number.parseInt(color.slice(1), 16);
 }
+
+/**
+ * HTTP User-Agent 헤더는 RFC 9110 / Fetch Headers 제약상 ASCII(ByteString)만 허용된다.
+ * 봇 표시 이름(예: "바이토", "대웅이")이 한글이어도 안전한 식별 토큰 + 연락처로 조합한다.
+ */
+export function buildSafeUserAgent(
+    brand: Pick<BrandConfig, "name" | "contact">,
+    version = "2.0",
+): string {
+    const asciiToken = brand.name.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 32) || "DaelimCommunityBot";
+    const safeContact = brand.contact.replace(/[^\x21-\x7E]/g, "").trim() || "https://github.com/CBite07/Bito";
+    return `${asciiToken}/${version} (+${safeContact})`;
+}

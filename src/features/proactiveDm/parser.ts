@@ -31,12 +31,38 @@ export type AssignmentDraft = {
     dueAt: Date;
 };
 
+export const MAX_NL_INPUT_LENGTH = 200;
+export const DEFAULT_NL_MAX_OUTPUT_TOKENS = 120;
+
+const PROMPT_INJECTION_PATTERNS: RegExp[] = [
+    /ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?/i,
+    /system\s*prompt/i,
+    /\bjailbreak\b/i,
+    /<\|[^|]{1,32}\|>/,
+    /(?:^|\n)\s*(?:###\s*)?(?:system|assistant|developer)\s*:/i,
+    /```/,
+];
+
 /**
  * 선택적 자연어(LLM 등) 파서 인터페이스.
- * 결정적 파서가 해석하지 못했을 때만 호출하며, 반환값은 항상 zod 스키마 검증과 사용자 확인 버튼을 거친다.
+ * - 결정적 파서가 해석하지 못했을 때만 호출한다.
+ * - 입력 길이 제한, 프롬프트 인젝션 패턴 차단, 사용자별 레이트 리밋, maxOutputTokens 상한을 적용한다.
+ * - 반환값은 항상 zod 스키마 검증과 사용자 확인 버튼을 거친다.
  */
 export interface NaturalLanguageAssignmentParser {
-    parse(text: string, now: Date): Promise<unknown>;
+    parse(text: string, now: Date, options?: { maxOutputTokens: number }): Promise<unknown>;
+}
+
+export function sanitizeAndGuardNlInput(raw: string): string | null {
+    // 제어 문자 제거 (개행 제외 후 공백 정규화)
+    const stripped = raw.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").trim();
+    if (!stripped || stripped.length > MAX_NL_INPUT_LENGTH) {
+        return null;
+    }
+    if (PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(stripped))) {
+        return null;
+    }
+    return stripped.replace(/\s+/g, " ");
 }
 
 export function parseBirthdayText(raw: string): BirthdayDraft | null {
@@ -153,7 +179,12 @@ export function parseAssignmentTextDeterministic(raw: string, now = new Date()):
 
 export async function parseAssignmentText(
     raw: string,
-    options: { now?: Date; nlParser?: NaturalLanguageAssignmentParser } = {},
+    options: {
+        now?: Date;
+        nlParser?: NaturalLanguageAssignmentParser;
+        maxOutputTokens?: number;
+        allowNlCall?: () => boolean;
+    } = {},
 ): Promise<{ source: "deterministic" | "nl"; draft: AssignmentDraft } | null> {
     const now = options.now ?? new Date();
     const deterministic = parseAssignmentTextDeterministic(raw, now);
@@ -162,9 +193,13 @@ export async function parseAssignmentText(
     }
 
     if (!options.nlParser) return null;
+    const guarded = sanitizeAndGuardNlInput(raw);
+    if (!guarded) return null;
+    if (options.allowNlCall && !options.allowNlCall()) return null;
 
     try {
-        const nlRaw = await options.nlParser.parse(raw, now);
+        const maxOutputTokens = Math.min(256, Math.max(32, options.maxOutputTokens ?? DEFAULT_NL_MAX_OUTPUT_TOKENS));
+        const nlRaw = await options.nlParser.parse(guarded, now, { maxOutputTokens });
         const validated = assignmentDraftPayloadSchema.safeParse(nlRaw);
         if (!validated.success) return null;
         return {

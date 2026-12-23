@@ -1,6 +1,7 @@
 import path from "node:path";
 import { ChatInputCommandInteraction, SlashCommandBuilder } from "discord.js";
-import { isFeatureActive } from "../config/features";
+import { buildSafeUserAgent } from "../config/brand";
+import { isFeatureActive, isFeatureKilled } from "../config/features";
 import { SingleFlightCache } from "../infra/cache";
 import { SafeHttpClient } from "../infra/http/safe-client";
 import { PostgresStorage } from "../infra/storage/postgres";
@@ -30,7 +31,7 @@ export function getTodayMealService(onAdminAlert?: (title: string, detail: strin
         ? new HttpMealProvider({
             endpointUrl: mealCfg.endpointUrl,
             httpClient: new SafeHttpClient({
-                userAgent: `${brand.name}Bot/2.0 (+${brand.contact})`,
+                userAgent: buildSafeUserAgent(brand),
                 minIntervalMs: 1_500,
                 timeoutMs: 6_000,
                 maxRetries: 2,
@@ -62,6 +63,13 @@ export const todayMealCommand: Command = {
 
     async execute(interaction: ChatInputCommandInteraction): Promise<void> {
         const features = getFeatureConfig();
+        if (isFeatureKilled(features, "meal")) {
+            await replyEphemeral(
+                interaction,
+                "⚠️ 오늘의 메뉴 기능이 긴급 점검(Kill Switch)으로 일시 중단되어 있습니다. 잠시 후 다시 확인해주세요.",
+            );
+            return;
+        }
         if (!isFeatureActive(features, "meal")) {
             await replyEphemeral(interaction, "⚠️ 오늘의 메뉴 기능이 현재 비활성화되어 있습니다.");
             return;

@@ -13,6 +13,7 @@ import { buildServerDmFallbackNotice } from "../features/proactiveDm/engine";
 import { getBrandConfig } from "../utils/config";
 import { replyEphemeral, requireGuildId } from "../utils/command";
 import { formatKstDateTime, isValidMonthDay } from "../utils/time";
+import { updateFriendListMessage } from "./friend";
 import type { Command } from "./type";
 
 export const MYDATA_DELETE_CONFIRM_PREFIX = "mydata_delete_confirm_";
@@ -57,6 +58,7 @@ export const myDataCommand: Command = {
                 return;
             }
             await store.upsertBirthday(guildId, interaction.user.id, interaction.user.username, month, day);
+            await updateFriendListMessage(interaction.client, guildId).catch(() => undefined);
             await replyEphemeral(interaction, `✅ 생일을 **${month}월 ${day}일**로 저장했습니다.`);
             return;
         }
@@ -199,6 +201,10 @@ export async function handleMyDataDeleteButton(interaction: ButtonInteraction): 
         preferences: scope === "all" || scope === "preferences",
         attendance: scope === "all" || scope === "attendance",
     });
+
+    if (res.profileDeleted) {
+        await updateFriendListMessage(interaction.client, interaction.guildId).catch(() => undefined);
+    }
 
     await replyEphemeral(
         interaction,

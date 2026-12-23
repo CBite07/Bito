@@ -14,6 +14,7 @@ import { roleAssignCommand } from "../commands/roleAssign";
 import { statusCommand } from "../commands/status";
 import { todayMealCommand } from "../commands/todayMeal";
 import { isFeatureActive, type FeatureConfig } from "../config/features";
+import { getLogger } from "../infra/logger";
 import { getFeatureConfig } from "./config";
 
 export type CommandCatalog = {
@@ -164,7 +165,7 @@ export function loadCommandCatalog(features: FeatureConfig = getFeatureConfig())
 }
 
 export async function registerCommandsIfChanged(params: RegisterCommandsParams): Promise<RegisterCommandsResult> {
-    const logger = params.logger ?? ((message: string) => console.log(message));
+    const logger = params.logger ?? ((message: string) => getLogger("command-registry").info(message));
     const route = Routes.applicationGuildCommands(params.applicationId, params.guildId);
 
     const remoteResponse = await params.rest.get(route);

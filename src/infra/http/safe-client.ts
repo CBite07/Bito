@@ -126,8 +126,8 @@ export class SafeHttpClient {
 
     constructor(options: SafeHttpClientOptions) {
         const trimmedUa = options.userAgent?.trim() ?? "";
-        if (!trimmedUa || !CONTACT_HINT_PATTERN.test(trimmedUa)) {
-            throw new Error("P0 정책 위반: User-Agent에 봇 식별 정보와 연락처(URL 또는 이메일)를 포함해야 합니다.");
+        if (!trimmedUa || !/^[\x20-\x7E]+$/.test(trimmedUa) || !CONTACT_HINT_PATTERN.test(trimmedUa)) {
+            throw new Error("P0 정책 위반: User-Agent는 ASCII 문자와 봇 식별 정보·연락처(URL 또는 이메일)를 포함해야 합니다.");
         }
 
         const timeoutMs = options.timeoutMs ?? 6_000;

@@ -95,7 +95,7 @@ export class AppScheduler {
             {
                 timezone: this.timeZone,
                 noOverlap: true,
-                name: `bito-${input.name}`,
+                name: `scheduler-${input.name}`,
             },
         );
 
